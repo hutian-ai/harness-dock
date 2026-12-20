@@ -1,0 +1,1568 @@
+<!doctype html>
+<html lang="zh-CN">
+  <!-- Codex mark via Lobe Icons. MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ -->
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>界舟 · Codex 执行环境原型</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #242b2a;
+        --muted: #5d6965;
+        --line: #dce3df;
+        --teal: #11674f;
+        --mint: #e9f4ee;
+        --sidebar: #f5f7f6;
+        --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font:
+          14px/1.55 -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+        color: var(--ink);
+        background: #edf1ee;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background:
+          radial-gradient(ellipse at 20% 3%, #e1ece4 0, transparent 53%),
+          #eff2ef;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select,
+      summary,
+      label.option {
+        cursor: pointer;
+      }
+      button {
+        border: 0;
+        background: none;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.48;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible,
+      summary:focus-visible {
+        outline: 3px solid #3e9e83;
+        outline-offset: 3px;
+      }
+      .wrap {
+        max-width: 1216px;
+        padding: 27px 36px 36px;
+        margin: auto;
+      }
+      .review {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin: 0 2px 19px;
+        font-size: 12px;
+        color: #4e6057;
+      }
+      .labtitle,
+      .tools,
+      .tabs,
+      .brand,
+      .navbtn,
+      .toolbar,
+      .identity,
+      .heading,
+      .summary,
+      .actions,
+      .notice,
+      .stagehead,
+      .legend,
+      .rowkey,
+      .sectionhead {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .labtitle {
+        font-weight: 650;
+        font-size: 14px;
+      }
+      .labtitle svg {
+        width: 17px;
+        height: 17px;
+      }
+      .labtitle small {
+        font-size: 11px;
+        color: #5f6c63;
+        font-weight: 450;
+        border-left: 1px solid #bfcac2;
+        padding-left: 10px;
+      }
+      .tools {
+        gap: 12px;
+      }
+      .tabs {
+        border: 1px solid #ced8d1;
+        border-radius: 7px;
+        gap: 0;
+        padding: 2px;
+        background: #e5ebe6;
+      }
+      .tabs button {
+        padding: 3px 10px;
+        color: var(--muted);
+        font-size: 12px;
+        border-radius: 5px;
+      }
+      .tabs button[aria-pressed="true"] {
+        background: white;
+        color: var(--ink);
+        box-shadow: 0 1px 3px #163c211c;
+      }
+      select {
+        font-size: 12px;
+        background: #fbfcfb;
+        border: 1px solid #c9d4cc;
+        border-radius: 6px;
+        padding: 5px 6px;
+        max-width: 175px;
+      }
+      .reset {
+        padding: 4px 5px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .window {
+        display: grid;
+        grid-template-columns: 200px minmax(0, 1fr);
+        grid-template-rows: 35px minmax(0, 1fr);
+        height: clamp(620px, calc(100dvh - 114px), 790px);
+        border: 1px solid #bcc9c1;
+        border-radius: 14px;
+        overflow: hidden;
+        background: white;
+        box-shadow:
+          0 25px 70px -40px #1b392a78,
+          0 3px 10px #2232290a;
+      }
+      .titlebar {
+        grid-column: 1/-1;
+        position: relative;
+        background: #f6f8f7;
+        border-bottom: 1px solid var(--line);
+        text-align: center;
+        font-size: 12px;
+        color: #56605c;
+        font-weight: 600;
+        line-height: 34px;
+      }
+      .lights {
+        position: absolute;
+        display: flex;
+        left: 15px;
+        top: 12px;
+        gap: 7px;
+      }
+      .lights i {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #f17c71;
+        border: 1px solid #d86a62;
+      }
+      .lights i + i {
+        background: #eac25b;
+        border-color: #d7ac47;
+      }
+      .lights i + i + i {
+        background: #70c18a;
+        border-color: #5aaa73;
+      }
+      aside {
+        background: var(--sidebar);
+        border-right: 1px solid var(--line);
+        padding: 19px 12px 13px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .brand {
+        gap: 9px;
+        padding: 1px 8px 22px;
+        text-align: left;
+      }
+      .brand img {
+        width: 34px;
+      }
+      .brand b {
+        display: block;
+        font-size: 17px;
+        line-height: 1.2;
+      }
+      .brand small {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .navbtn {
+        height: 35px;
+        border-radius: 6px;
+        text-align: left;
+        padding: 0 10px;
+        font-size: 13px;
+        width: 100%;
+        color: #45514b;
+      }
+      .navbtn.active {
+        background: #dfebe4;
+        color: #185741;
+        font-weight: 650;
+      }
+      .navbtn:hover:not(:disabled) {
+        background: #e7ede9;
+      }
+      .navbtn img,
+      .navbtn svg {
+        width: 17px;
+        height: 17px;
+      }
+      .navlabel {
+        font-weight: 550;
+        color: #758179;
+        font-size: 11px;
+        padding: 17px 10px 3px;
+      }
+      .bottom {
+        margin-top: auto;
+      }
+      main {
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .toolbar {
+        min-height: 42px;
+        padding: 0 28px;
+        border-bottom: 1px solid #e8ede9;
+        font-size: 12px;
+        color: var(--muted);
+        gap: 8px;
+      }
+      .toolbar button {
+        padding: 2px 0;
+        color: inherit;
+      }
+      .toolbar svg {
+        width: 12px;
+        height: 12px;
+      }
+      .toolbar .now {
+        color: var(--ink);
+      }
+      .scroll {
+        overflow: auto;
+        min-height: 0;
+        padding: 26px 32px 32px;
+        scrollbar-gutter: stable;
+      }
+      .content {
+        max-width: 766px;
+        margin: 0 auto;
+      }
+      .identity {
+        gap: 12px;
+      }
+      .identity h1,
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 26px;
+        line-height: 1.24;
+        letter-spacing: -0.6px;
+      }
+      h2 {
+        font-size: 16px;
+        line-height: 1.4;
+        letter-spacing: -0.15px;
+      }
+      h3 {
+        font-size: 15px;
+      }
+      .identity .mark {
+        width: 47px;
+        height: 47px;
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        display: grid;
+        place-items: center;
+        background: white;
+      }
+      .mark img {
+        width: 33px;
+      }
+      .sub,
+      .fine,
+      .desc {
+        color: var(--muted);
+      }
+      .sub {
+        font-size: 13px;
+        margin-top: 3px;
+      }
+      .fine {
+        font-size: 12px;
+      }
+      .intro {
+        margin: 17px 0 22px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .sectionhead {
+        justify-content: space-between;
+        margin: 22px 0 9px;
+      }
+      .sectionhead .fine {
+        font-size: 11px;
+      }
+      .box {
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: white;
+        overflow: hidden;
+      }
+      .summary {
+        padding: 16px 17px;
+        gap: 13px;
+        background: #f5f9f6;
+        border-bottom: 1px solid var(--line);
+        flex-wrap: wrap;
+      }
+      .summary .grow {
+        flex: 1;
+        min-width: 165px;
+      }
+      .summary h3 {
+        font-size: 17px;
+      }
+      .summary p {
+        font-size: 12px;
+        color: #50645a;
+        margin-top: 3px;
+      }
+      .iconbox {
+        display: grid;
+        place-items: center;
+        width: 37px;
+        height: 37px;
+        border-radius: 9px;
+        color: var(--teal);
+        background: #dfede4;
+      }
+      .iconbox svg {
+        width: 20px;
+        height: 20px;
+      }
+      svg {
+        display: inline-block;
+        vertical-align: middle;
+        width: 16px;
+        height: 16px;
+        flex-shrink: 0;
+        stroke: currentColor;
+        stroke-width: 1.65;
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .btn {
+        border: 1px solid #cbd5ce;
+        padding: 6px 12px;
+        border-radius: 6px;
+        background: #fff;
+        font-weight: 560;
+        line-height: 1.45;
+        font-size: 13px;
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        gap: 6px;
+        min-height: 32px;
+      }
+      .btn:hover:not(:disabled) {
+        background: #f2f6f3;
+      }
+      .btn.primary {
+        background: var(--teal);
+        border-color: var(--teal);
+        color: white;
+      }
+      .btn.primary:hover:not(:disabled) {
+        background: #0a553f;
+      }
+      .btn.link {
+        background: none;
+        color: var(--teal);
+        border-color: transparent;
+        padding-left: 0;
+        padding-right: 0;
+      }
+      .btn.icon {
+        padding: 3px 6px;
+        min-height: 26px;
+      }
+      dl {
+        margin: 0;
+        padding: 2px 16px;
+      }
+      .fact {
+        display: grid;
+        grid-template-columns: 119px minmax(0, 1fr);
+        align-items: center;
+        min-height: 37px;
+        border-bottom: 1px solid #edf0ed;
+        column-gap: 10px;
+        padding: 6px 0;
+        font-size: 13px;
+      }
+      .fact:last-child {
+        border-bottom: 0;
+      }
+      dt {
+        color: var(--muted);
+      }
+      dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      .mono {
+        font: 12px/1.6 var(--mono);
+        overflow-wrap: anywhere;
+      }
+      .dot {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        background: #368e65;
+        border-radius: 50%;
+        vertical-align: 1px;
+        margin-right: 7px;
+      }
+      .dot.muted {
+        background: #8c9690;
+      }
+      details {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        margin-top: 11px;
+      }
+      summary {
+        padding: 11px 14px;
+        font-weight: 550;
+        font-size: 13px;
+      }
+      details[open] summary {
+        border-bottom: 1px solid var(--line);
+      }
+      .notice {
+        align-items: flex-start;
+        background: #f0f6f2;
+        border: 1px solid #d4e5d9;
+        border-radius: 7px;
+        padding: 9px 12px;
+        font-size: 12px;
+        color: #315942;
+        margin: 11px 0;
+      }
+      .notice.warn {
+        background: #fff7e9;
+        border-color: #eddebd;
+        color: #78551f;
+      }
+      .notice.error {
+        background: #fbefed;
+        border-color: #ead2cb;
+        color: #943e33;
+      }
+      .notice svg {
+        margin-top: 2px;
+      }
+      .notice div {
+        flex: 1;
+      }
+      .notice b {
+        display: block;
+      }
+      dialog {
+        width: min(560px, calc(100vw - 28px));
+        max-height: calc(100dvh - 34px);
+        padding: 0;
+        border: 1px solid #c1cec5;
+        border-radius: 13px;
+        color: var(--ink);
+        box-shadow: 0 18px 90px #162f2454;
+        background: #fff;
+        overflow: auto;
+      }
+      dialog::backdrop {
+        background: #16231d48;
+      }
+      .dialoghead {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 21px 24px 8px;
+      }
+      .dialoghead h2 {
+        font-size: 20px;
+        line-height: 1.45;
+        flex: 1;
+      }
+      .close {
+        font-size: 20px;
+        line-height: 24px;
+        min-width: 28px;
+        color: var(--muted);
+      }
+      .dialogbody {
+        padding: 0 24px 18px;
+      }
+      .dialogbody > p {
+        margin-bottom: 13px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .dialogfoot {
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 24px;
+        background: #f7f9f7;
+        border-top: 1px solid var(--line);
+        position: sticky;
+        bottom: 0;
+      }
+      .option {
+        display: flex;
+        align-items: flex-start;
+        gap: 11px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 13px 14px;
+        margin: 8px 0;
+      }
+      .option:has(input:checked) {
+        background: #f2f9f4;
+        border-color: #58957a;
+      }
+      .option input {
+        margin: 4px 0 0;
+        accent-color: var(--teal);
+      }
+      .option b {
+        font-size: 14px;
+      }
+      .option span,
+      .option small {
+        display: block;
+      }
+      .option small {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 3px;
+      }
+      .checkrow {
+        padding: 11px 0;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      .checkrow .grow {
+        flex: 1;
+      }
+      .checkrow p {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .checkrow strong {
+        font-size: 13px;
+      }
+      .checkrow .iconbox {
+        width: 30px;
+        height: 30px;
+      }
+      dialog details {
+        margin: 12px 0 0;
+      }
+      dialog details p {
+        padding: 9px 13px;
+        font-size: 12px;
+      }
+      .monitor {
+        max-width: 990px;
+        margin: auto;
+        padding: 26px 27px;
+      }
+      .monitorhead {
+        margin-bottom: 18px;
+      }
+      .monitorhead .sub {
+        margin-top: 7px;
+      }
+      .twocol {
+        display: grid;
+        grid-template-columns: 1.12fr 1fr;
+        gap: 15px;
+        align-items: start;
+      }
+      .pane {
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        overflow: hidden;
+      }
+      .paneheader {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 14px;
+        background: #f6f8f6;
+        border-bottom: 1px solid var(--line);
+        font-size: 14px;
+        font-weight: 650;
+      }
+      .paneinner {
+        padding: 12px 14px;
+      }
+      .item {
+        border-top: 1px solid #e8ede9;
+        padding: 11px 0;
+      }
+      .item:first-child {
+        border-top: 0;
+      }
+      .item b {
+        font-size: 13px;
+      }
+      .item p {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 3px 0 4px;
+      }
+      .item .btn {
+        font-size: 12px;
+        min-height: 24px;
+        padding: 2px 7px;
+      }
+      .actions {
+        flex-wrap: wrap;
+        gap: 7px;
+      }
+      .actions .btn {
+        font-size: 12px;
+      }
+      .empty {
+        padding: 8px;
+        color: var(--muted);
+      }
+      .labview {
+        grid-column: 1/-1;
+        overflow: auto;
+      }
+      .listlink {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        text-align: left;
+        padding: 14px 15px;
+      }
+      .listlink .grow {
+        flex: 1;
+      }
+      .listlink img {
+        width: 23px;
+      }
+      .sample {
+        font: 11px var(--mono);
+        color: #758078;
+      }
+      .feedback {
+        font-size: 12px;
+        color: var(--teal);
+        min-height: 0;
+      }
+      .feedback:not(:empty) {
+        padding: 8px 0;
+      }
+      @media (max-width: 860px) {
+        .wrap {
+          padding: 14px;
+        }
+        .review {
+          margin-bottom: 12px;
+        }
+        .window {
+          grid-template-columns: 166px minmax(0, 1fr);
+          height: calc(100dvh - 83px);
+          min-height: 425px;
+        }
+        .scroll {
+          padding: 20px;
+        }
+        .toolbar {
+          padding: 0 20px;
+        }
+      }
+      @media (max-width: 660px) {
+        .wrap {
+          padding: 8px;
+        }
+        .labtitle small {
+          display: none;
+        }
+        .review {
+          gap: 5px;
+        }
+        .tools {
+          gap: 4px;
+          flex-wrap: wrap;
+        }
+        .titlebar {
+          line-height: 29px;
+        }
+        .window {
+          grid-template-columns: 64px minmax(0, 1fr);
+          grid-template-rows: 30px minmax(0, 1fr);
+          height: calc(100dvh - 85px);
+          min-height: 340px;
+        }
+        .navbtn {
+          justify-content: center;
+          padding: 0;
+        }
+        .navbtn span,
+        .brand div,
+        .navlabel {
+          display: none;
+        }
+        .brand {
+          justify-content: center;
+          padding: 0 0 15px;
+        }
+        .brand img {
+          width: 27px;
+        }
+        aside {
+          padding: 16px 5px 10px;
+        }
+        .lights {
+          top: 9px;
+          gap: 4px;
+          left: 11px;
+        }
+        .lights i {
+          width: 8px;
+          height: 8px;
+        }
+        .scroll,
+        .monitor {
+          padding: 16px;
+        }
+        .toolbar {
+          min-height: 34px;
+          padding: 0 15px;
+        }
+        .summary {
+          padding: 12px;
+        }
+        .summary .grow {
+          min-width: 110px;
+        }
+        .fact {
+          grid-template-columns: 76px minmax(0, 1fr);
+        }
+        .twocol {
+          grid-template-columns: 1fr;
+        }
+        .dialoghead {
+          padding: 16px 17px 7px;
+        }
+        .dialogbody {
+          padding: 0 17px 12px;
+        }
+        .dialogfoot {
+          padding: 10px 17px;
+        }
+        .reset {
+          font-size: 0;
+        }
+        .reset svg {
+          width: 15px;
+        }
+        .review .labtitle {
+          font-size: 12px;
+        }
+      }
+      @media (max-height: 550px) and (min-width: 661px) {
+        .wrap {
+          padding: 4px 10px;
+        }
+        .review {
+          margin: 0 0 4px;
+        }
+        .window {
+          min-height: 0;
+          height: calc(100dvh - 44px);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="review">
+        <div class="labtitle">
+          <span id="labmark"></span>交互原型
+          <small>模拟数据 · 仅本页生效</small>
+        </div>
+        <div class="tools">
+          <div class="tabs" aria-label="原型视图">
+            <button data-act="docktab" id="docktab">Dock</button
+            ><button data-act="results" id="results">结果对照</button>
+          </div>
+          <label
+            >场景
+            <select id="scenario" aria-label="演示场景">
+              <option value="normal">正常切换</option>
+              <option value="busy">设备有运行中工作</option>
+              <option value="unknown">原工作结果待核对</option>
+              <option value="failed">服务启动失败</option>
+              <option value="uncertain">生效结果待确认</option>
+              <option value="toolgap">独立环境缺少行情工具</option>
+            </select></label
+          >
+          <button class="reset" data-act="reset" title="重置演示">
+            ↺ 重置
+          </button>
+        </div>
+      </header>
+      <div class="window">
+        <div class="titlebar">
+          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span
+          ><span id="windowTitle">界舟 · Harness Dock</span>
+        </div>
+        <aside id="sidebar">
+          <div class="brand">
+            <img
+              src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIiBmaWxsPSJub25lIiByb2xlPSJpbWciIGFyaWEtbGFiZWxsZWRieT0idGl0bGUgZGVzYyI+CiAgPHRpdGxlIGlkPSJ0aXRsZSI+55WM6IifIMK3IEppZXpob3U8L3RpdGxlPgogIDxkZXNjIGlkPSJkZXNjIj5BbiBhbmd1bGFyIGphZGUtZ3JlZW4gdmVzc2VsIHdpdGggdHdvIGdlb21ldHJpYyBzYWlscy4gVGhlIGJhbGFuY2VkIGh1bGwgcmVwcmVzZW50cyBhIGRvY2ssIHdoaWxlIHRoZSBzZXBhcmF0ZSBzYWlscyBldm9rZSBpbmRlcGVuZGVudCBuYXRpdmUgZXhlY3V0aW9uIGVudmlyb25tZW50cyBjb25uZWN0ZWQgdGhyb3VnaCB0aGUgdmVzc2VsLjwvZGVzYz4KICA8ZyBmaWxsPSIjMDBDODlCIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgwIDE2KSI+CiAgICA8cGF0aCBkPSJNMTEyIDI1NlYyMDhMMjQwIDgwVjI1NkgxMTJaIi8+CiAgICA8cGF0aCBkPSJNMjcyIDEyOEw0MDAgMjU2SDI3MlYxMjhaIi8+CiAgICA8cGF0aCBkPSJNNjQgMjg4SDIyNFYzMzZIMjg4VjI4OEg0NDhMMzM2IDQwMEgxNzZMNjQgMjg4WiIvPgogIDwvZz4KPC9zdmc+Cg=="
+              alt=""
+            />
+            <div><b>界舟</b><small>Harness Dock</small></div>
+          </div>
+          <button class="navbtn" data-act="overview" aria-label="概览">
+            <i data-icon="grid"></i><span>概览</span>
+          </button>
+          <div class="navlabel">本机 Harness</div>
+          <button class="navbtn" data-act="codex" aria-label="Codex">
+            <img
+              src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIGhlaWdodD0iMjU2IiB2aWV3Qm94PSIzIDMgMTggMTgiIHdpZHRoPSIyNTYiPjx0aXRsZT5Db2RleDwvdGl0bGU+PHBhdGggZD0iTTkuMDY0IDMuMzQ0YTQuNTc4IDQuNTc4IDAgMDEyLjI4NS0uMzEyYzEgLjExNSAxLjg5MS41NCAyLjY3MyAxLjI3NS4wMS4wMS4wMjQuMDE3LjAzNy4wMjFhLjA5LjA5IDAgMDAuMDQzIDAgNC41NSA0LjU1IDAgMDEzLjA0Ni4yNzVsLjA0Ny4wMjIuMTE2LjA1N2E0LjU4MSA0LjU4MSAwIDAxMi4xODggMi4zOTljLjIwOS41MS4zMTMgMS4wNDEuMzE1IDEuNTk1YTQuMjQgNC4yNCAwIDAxLS4xMzQgMS4yMjMuMTIzLjEyMyAwIDAwLjAzLjExNWMuNTk0LjYwNy45ODggMS4zMyAxLjE4MyAyLjE3LjI4OSAxLjQyNS0uMDA3IDIuNzEtLjg4NyAzLjg1NGwtLjEzNi4xNjZhNC41NDggNC41NDggMCAwMS0yLjIwMSAxLjM4OC4xMjMuMTIzIDAgMDAtLjA4MS4wNzZjLS4xOTEuNTUxLS4zODMgMS4wMjMtLjc0IDEuNDk0LS45IDEuMTg3LTIuMjIyIDEuODQ2LTMuNzExIDEuODM4LTEuMTg3LS4wMDYtMi4yMzktLjQ0LTMuMTU3LTEuMzAyYS4xMDcuMTA3IDAgMDAtLjEwNS0uMDI0Yy0uMzg4LjEyNS0uNzguMTQzLTEuMjA0LjEzOGE0LjQ0MSA0LjQ0MSAwIDAxLTEuOTQ1LS40NjYgNC41NDQgNC41NDQgMCAwMS0xLjYxLTEuMzM1Yy0uMTUyLS4yMDItLjMwMy0uMzkyLS40MTQtLjYxN2E1LjgxIDUuODEgMCAwMS0uMzctLjk2MSA0LjU4MiA0LjU4MiAwIDAxLS4wMTQtMi4yOTguMTI0LjEyNCAwIDAwLjAwNi0uMDU2LjA4NS4wODUgMCAwMC0uMDI3LS4wNDggNC40NjcgNC40NjcgMCAwMS0xLjAzNC0xLjY1MSAzLjg5NiAzLjg5NiAwIDAxLS4yNTEtMS4xOTIgNS4xODkgNS4xODkgMCAwMS4xNDEtMS42Yy4zMzctMS4xMTIuOTgyLTEuOTg1IDEuOTMzLTIuNjE4LjIxMi0uMTQxLjQxMy0uMjUxLjYwMS0uMzMuMjE1LS4wODkuNDMtLjE2NC42NDYtLjIyN2EuMDk4LjA5OCAwIDAwLjA2NS0uMDY2IDQuNTEgNC41MSAwIDAxLjgyOS0xLjYxNSA0LjUzNSA0LjUzNSAwIDAxMS44MzctMS4zODh6bTMuNDgyIDEwLjU2NWEuNjM3LjYzNyAwIDAwMCAxLjI3MmgzLjYzNmEuNjM3LjYzNyAwIDEwMC0xLjI3MmgtMy42MzZ6TTguNDYyIDkuMjNhLjYzNy42MzcgMCAwMC0xLjEwNi42MzFsMS4yNzIgMi4yMjQtMS4yNjYgMi4xMzZhLjYzNi42MzYgMCAxMDEuMDk1LjY0OWwxLjQ1NC0yLjQ1NWEuNjM2LjYzNiAwIDAwLjAwNS0uNjRMOC40NjIgOS4yM3oiIGZpbGw9InVybCgjbG9iZS1pY29ucy1jb2RleC1fUl8wXykiIC8+PGRlZnM+PGxpbmVhckdyYWRpZW50IGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIiBpZD0ibG9iZS1pY29ucy1jb2RleC1fUl8wXyIgeDE9IjEyIiB4Mj0iMTIiIHkxPSIzIiB5Mj0iMjEiPjxzdG9wIHN0b3AtY29sb3I9IiNCMUE3RkYiIC8+PHN0b3Agb2Zmc2V0PSIuNSIgc3RvcC1jb2xvcj0iIzdBOURGRiIgLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMzOTQxRkYiIC8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PC9zdmc+Cg=="
+              alt=""
+            /><span>Codex</span>
+          </button>
+          <button class="navbtn bottom" data-act="settings" aria-label="设置">
+            <i data-icon="settings"></i><span>设置</span>
+          </button>
+        </aside>
+        <main id="main"></main>
+      </div>
+    </div>
+    <dialog id="modal" aria-labelledby="dialogTitle"></dialog>
+    <div
+      role="status"
+      id="announce"
+      style="
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+      "
+    ></div>
+    <script>
+      "use strict";
+      const main = document.querySelector("#main"),
+        sidebar = document.querySelector("#sidebar"),
+        modal = document.querySelector("#modal");
+      const icons = {
+        grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+        settings:
+          '<path d="M4 6h7m4 0h5M4 12h2m4 0h10M4 18h10m4 0h2"/><circle cx="13" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>',
+        folder:
+          '<path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+        chev: '<path d="m9 5 7 7-7 7"/>',
+        check: '<path d="m5 12 4.5 4.5L19 7"/>',
+        lock: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+        computer:
+          '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+        info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.4"/>',
+        chat: '<path d="M3 5h18v12H9l-5 4v-4H3z"/>',
+        layout:
+          '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+      };
+      function icon(k) {
+        return (
+          '<svg aria-hidden="true" viewBox="0 0 24 24">' + icons[k] + "</svg>"
+        );
+      }
+      document
+        .querySelectorAll("[data-icon]")
+        .forEach((n) =>
+          n.replaceWith(
+            document
+              .createRange()
+              .createContextualFragment(icon(n.dataset.icon)),
+          ),
+        );
+      document.querySelector("#labmark").innerHTML = icon("layout");
+      const codexArt = document.querySelector('[data-act="codex"] img').src;
+      const names = { personal: "个人 Codex", dedicated: "独立 Codex" };
+      const dirs = {
+        personal: "~/.codex",
+        dedicated: "~/.harness-dock/environments/codex/local-01",
+      };
+      const currentScenario = document.querySelector("#scenario");
+      let state,
+        page,
+        view,
+        draft,
+        phase,
+        opener,
+        timer,
+        picked,
+        message,
+        revision = 0;
+      function reset() {
+        clearTimeout(timer);
+        revision++;
+        state = {
+          active: "personal",
+          logged: false,
+          gate: currentScenario.value,
+          observed: "personal",
+          cases: [
+            {
+              id: 1,
+              room: 1,
+              name: "墨菲 · 先前的研究",
+              env: "personal",
+              turns: 2,
+              type: "chat",
+            },
+          ],
+        };
+        page = "codex";
+        view = "dock";
+        draft = null;
+        phase = null;
+        picked = null;
+        message = "";
+        if (modal.open) modal.close();
+        render();
+      }
+      function btn(act, txt, cls = "", disabled = false) {
+        return (
+          '<button class="btn ' +
+          cls +
+          '" data-act="' +
+          act +
+          '"' +
+          (disabled ? " disabled" : "") +
+          ">" +
+          txt +
+          "</button>"
+        );
+      }
+      function fact(k, v) {
+        return '<div class="fact"><dt>' + k + "</dt><dd>" + v + "</dd></div>";
+      }
+      function note(text, tone = "") {
+        return (
+          '<div class="notice ' +
+          tone +
+          '">' +
+          icon("info") +
+          "<div>" +
+          text +
+          "</div></div>"
+        );
+      }
+      function pathText(env) {
+        return '<span class="mono">' + dirs[env] + "</span>";
+      }
+      function dot(text, muted = false) {
+        return (
+          '<span class="dot' + (muted ? " muted" : "") + '"></span>' + text
+        );
+      }
+      function say(text) {
+        document.querySelector("#announce").textContent = text;
+      }
+      function facts() {
+        const a = state.active;
+        return (
+          "<dl>" +
+          fact("配置目录", pathText(a)) +
+          fact("原生登录", dot("已登录")) +
+          fact(
+            "桌面工具桥",
+            a === "personal" ? dot("已连接") : dot("未连接个人桌面", true),
+          ) +
+          "</dl>"
+        );
+      }
+      function heading(t, meta = "") {
+        return (
+          '<div class="sectionhead"><h2>' +
+          t +
+          '</h2><span class="fine">' +
+          meta +
+          "</span></div>"
+        );
+      }
+      function codexPage() {
+        const personal = state.active === "personal";
+        return (
+          '<header class="identity"><div class="mark"><img src="' +
+          codexArt +
+          '" alt=""></div><div><h1>Codex</h1><p class="sub">已安装 · macOS</p></div></header>' +
+          '<p class="intro">当前连接使用这台 Mac 上的 Codex 执行任务。</p>' +
+          heading("执行环境", "当前连接 · Hutian") +
+          '<section class="box"><div class="summary"><span class="iconbox">' +
+          icon(personal ? "computer" : "folder") +
+          '</span><div class="grow"><h3>' +
+          names[state.active] +
+          "</h3><p>" +
+          (personal
+            ? "新的执行会话会出现在你的 Codex 侧栏。"
+            : "新的执行会话保存在当前连接的独立目录。") +
+          "</p></div>" +
+          btn("edit", "更改环境") +
+          "</div>" +
+          facts() +
+          "</section>" +
+          (message
+            ? '<div class="feedback" role="status">' + message + "</div>"
+            : "") +
+          heading("原生会话配置", "只读") +
+          '<section class="box"><dl>' +
+          fact("默认模型", "6.2 Sol") +
+          fact("推理强度", "中") +
+          fact("权限模式", "工作区访问") +
+          "</dl></section>" +
+          "<details><summary>本机安装</summary><dl>" +
+          fact("程序", "Codex CLI") +
+          fact("配置目录", pathText(state.active)) +
+          "</dl></details>"
+        );
+      }
+      function overview() {
+        return (
+          '<h1>概览</h1><p class="intro">本机设备和当前连接。</p>' +
+          heading("当前连接") +
+          '<section class="box"><dl>' +
+          fact("设备", "Mac · macOS") +
+          fact("应用", "Hutian") +
+          fact("连接状态", dot("已连接")) +
+          "</dl></section>" +
+          heading("本机 Harness") +
+          '<section class="box"><button class="listlink" data-act="codex"><img src="' +
+          codexArt +
+          '" alt=""><span class="grow"><b>Codex</b><br><span class="fine">' +
+          names[state.active] +
+          " · 已安装</span></span>" +
+          icon("chev") +
+          "</button></section>"
+        );
+      }
+      function settings() {
+        return (
+          '<h1>设置</h1><p class="intro">设备配置</p>' +
+          heading("当前连接") +
+          '<section class="box"><dl>' +
+          fact("设备", "Mac") +
+          fact("连接服务", dot("运行中")) +
+          fact("Harness 环境", btn("codex", "查看 Codex 详情", "link")) +
+          "</dl></section>"
+        );
+      }
+      function render() {
+        const lab = view === "results";
+        document.querySelector("#docktab").setAttribute("aria-pressed", !lab);
+        document.querySelector("#results").setAttribute("aria-pressed", lab);
+        document.querySelector("#windowTitle").textContent = lab
+          ? "原型 · 结果对照"
+          : "界舟 · Harness Dock";
+        sidebar.style.display = lab ? "none" : "flex";
+        main.classList.toggle("labview", lab);
+        document
+          .querySelectorAll(".navbtn")
+          .forEach((b) => b.classList.toggle("active", b.dataset.act === page));
+        if (lab) {
+          main.innerHTML = resultPage();
+          return;
+        }
+        const current =
+          page === "codex" ? "Codex" : page === "settings" ? "设置" : "概览";
+        main.innerHTML =
+          '<div class="toolbar">' +
+          (page === "codex"
+            ? '<button data-act="overview">概览</button>' + icon("chev")
+            : "") +
+          '<span class="now">' +
+          current +
+          '</span></div><div class="scroll"><div class="content">' +
+          (page === "codex"
+            ? codexPage()
+            : page === "overview"
+              ? overview()
+              : settings()) +
+          "</div></div>";
+      }
+      function show(title, body, foot, closable = true) {
+        if (!modal.open) opener = document.activeElement;
+        modal.innerHTML =
+          '<div class="dialoghead"><h2 id="dialogTitle" tabindex="-1">' +
+          title +
+          "</h2>" +
+          (closable
+            ? '<button class="close" aria-label="关闭" data-act="close">×</button>'
+            : "") +
+          '</div><div class="dialogbody">' +
+          body +
+          '</div><div class="dialogfoot">' +
+          foot +
+          "</div>";
+        if (!modal.open) modal.showModal();
+        modal.querySelector("h2").focus({ preventScroll: true });
+      }
+      function close() {
+        if (phase === "saving" || phase === "uncertain") return;
+        if (modal.open) modal.close();
+        phase = null;
+        draft = null;
+        if (opener?.isConnected) opener.focus();
+        else
+          (
+            document.querySelector('[data-act="edit"]') ||
+            document.querySelector("#results")
+          ).focus();
+      }
+      function choose() {
+        phase = "choose";
+        if (!draft) draft = state.active;
+        const opts = ["personal", "dedicated"]
+          .map(
+            (env) =>
+              '<label class="option"><input type="radio" name="env" value="' +
+              env +
+              '" ' +
+              (draft === env ? "checked" : "") +
+              "><span><b>" +
+              names[env] +
+              "</b>" +
+              (env === state.active
+                ? ' <small style="display:inline">· 当前使用</small>'
+                : "") +
+              "<small>" +
+              (env === "personal"
+                ? "沿用个人登录和工具，新会话出现在个人 Codex 侧栏。"
+                : "此连接的新会话不会出现在个人 Codex 侧栏。可使用现有账号。") +
+              "</small></span></label>",
+          )
+          .join("");
+        show(
+          "选择执行环境",
+          "<p>用于此连接在本机发起的 Codex 工作。</p>" + opts,
+          btn("close", "取消") +
+            btn("prepare", "下一步", "primary", draft === state.active),
+        );
+      }
+      function checkrow(k, title, caption, end = "") {
+        return (
+          '<div class="checkrow"><div class="iconbox">' +
+          icon(k) +
+          '</div><div class="grow"><strong>' +
+          title +
+          "</strong><p>" +
+          caption +
+          "</p></div>" +
+          end +
+          "</div>"
+        );
+      }
+      function prepare() {
+        phase = "prepare";
+        const independent = draft === "dedicated",
+          logged = !independent || state.logged;
+        const gated = ["busy", "unknown"].includes(state.gate);
+        let body =
+          "<p>目标环境会在连接服务重新载入并确认成功后生效。</p>" +
+          checkrow("folder", names[draft], pathText(draft)) +
+          checkrow(
+            "lock",
+            "Codex 登录",
+            logged
+              ? "已检测到登录状态"
+              : "这个环境尚未登录。用现有 ChatGPT 账号登录一次即可。",
+            logged ? icon("check") : btn("login", "打开 Codex 登录"),
+          ) +
+          checkrow(
+            "computer",
+            "桌面工具桥",
+            independent
+              ? "个人桌面工具桥在此环境不可用。"
+              : "可连接个人 Codex 桌面。",
+          ) +
+          "<details open><summary>旧会话如何继续</summary><p>已保存的消息可在 Hutian 查看。要接着原来的 Codex 上下文工作，请切回原环境；也可以在当前环境明确开始一段新执行。</p></details>";
+        if (gated)
+          body += note(
+            state.gate === "busy"
+              ? "设备上有工作正在执行。工作结束后重新检查，再应用环境。"
+              : "有一条原工作结果待核对。确认回执后再应用环境。",
+            "warn",
+          );
+        if (gated)
+          body += btn(
+            "resolveGate",
+            state.gate === "busy"
+              ? "模拟工作结束并重新检查"
+              : "模拟回执确认并重新检查",
+            "link",
+          );
+        show(
+          "准备切换环境",
+          body,
+          btn("prev", "上一步") +
+            btn("apply", "应用环境", "primary", !logged || gated),
+        );
+      }
+      function login() {
+        phase = "login";
+        show(
+          "在 Codex 完成登录",
+          "<p>正式使用时由本机 Codex 处理登录，Dock 随后重新检测目标目录。此处用按钮模拟返回结果。</p>" +
+            '<div class="box"><dl>' +
+            fact("目标", names[draft]) +
+            fact("配置目录", pathText(draft)) +
+            "</dl></div>",
+          btn("prepare", "取消登录") +
+            btn("loginDone", "模拟登录成功", "primary"),
+        );
+      }
+      function apply() {
+        if (
+          draft === state.active ||
+          !draft ||
+          (draft === "dedicated" && !state.logged) ||
+          ["busy", "unknown"].includes(state.gate) ||
+          phase !== "prepare"
+        )
+          return;
+        phase = "saving";
+        show(
+          "正在应用环境",
+          "<p>正在重新载入连接服务，并核对生效目录。</p>",
+          '<span class="fine" role="status">请稍候…</span>',
+          false,
+        );
+        const rev = revision;
+        timer = setTimeout(() => {
+          if (rev !== revision) return;
+          if (state.gate === "failed") {
+            phase = "failed";
+            show(
+              "切换失败",
+              note(
+                "目标环境的连接服务启动失败。已读回并确认原环境仍在使用。",
+                "error",
+              ),
+              btn("close", "返回详情") +
+                btn("retry", "模拟修复并重试", "primary"),
+            );
+            return;
+          }
+          state.observed = draft;
+          if (state.gate === "uncertain") {
+            phase = "uncertain";
+            show(
+              "生效结果待确认",
+              note(
+                "服务没有返回确认。请先读取当前环境，再决定是否需要重试。",
+                "warn",
+              ),
+              btn("reconcile", "核对当前环境", "primary"),
+              false,
+            );
+            return;
+          }
+          committed();
+        }, 420);
+      }
+      function committed() {
+        state.active = state.observed;
+        phase = "done";
+        message = "已确认当前连接使用" + names[state.active] + "。";
+        render();
+        say(message);
+        close();
+      }
+      function caseCaption(c) {
+        if (c.type === "report")
+          return c.gap
+            ? "读行情时缺少富途工具，已交付缺口说明。"
+            : "模拟日报已交付。";
+        return "已有 " + c.turns + " 轮 · " + names[c.env];
+      }
+      function resultPage() {
+        const latest = new Map();
+        for (const record of state.cases) {
+          if (!latest.has(record.room)) latest.set(record.room, record);
+        }
+        const cases = [...latest.values()]
+          .map((c) => {
+            const previous = state.cases.filter(
+              (x) => x.room === c.room && x.id !== c.id,
+            );
+            const earlier = previous.length
+              ? "<p>同一房间保留 " +
+                previous.length +
+                " 段旧执行，共 " +
+                previous.reduce((n, r) => n + r.turns, 0) +
+                " 轮。</p>"
+              : "";
+            return (
+              '<div class="item"><b>' +
+              c.name +
+              "</b><p>" +
+              caseCaption(c) +
+              "</p>" +
+              earlier +
+              (c.type === "chat" ? btn("continue-" + c.id, "继续一轮") : "") +
+              "</div>"
+            );
+          })
+          .join("");
+        const visible = state.cases
+          .filter((c) => c.env === "personal")
+          .map(
+            (c) =>
+              '<div class="item"><b>' +
+              c.name +
+              "</b><p>" +
+              (c.type === "chat" ? c.turns + " 轮执行记录" : "定时工作记录") +
+              "</p></div>",
+          )
+          .join("");
+        return (
+          '<div class="monitor"><div class="monitorhead"><h1>会话结果对照</h1><p class="sub">当前使用<strong>' +
+          names[state.active] +
+          "</strong>。在左侧发起模拟工作，查看两边的会话记录。</p></div>" +
+          '<div class="twocol"><section class="pane"><div class="paneheader">' +
+          icon("chat") +
+          'Hutian · 墨菲</div><div class="paneinner"><div class="actions">' +
+          btn("newchat", "发起新会话", "primary") +
+          btn("report", "模拟定时日报") +
+          '</div><div role="status" class="feedback">' +
+          message +
+          "</div>" +
+          cases +
+          "</div></section>" +
+          '<section class="pane"><div class="paneheader">' +
+          icon("layout") +
+          '个人 Codex 侧栏</div><div class="paneinner"><div class="item"><b>个人项目讨论</b><p>个人桌面发起</p></div>' +
+          visible +
+          "</div></section></div></div>"
+        );
+      }
+      function addCase(type, from) {
+        const id = Math.max(...state.cases.map((c) => c.id)) + 1;
+        const source = state.cases.find((c) => c.id === from);
+        const title =
+          type === "report"
+            ? "收盘日报 · 演示 " + id
+            : source
+              ? source.name
+              : "墨菲 · 新会话 " + id;
+        const gap =
+          type === "report" &&
+          state.active === "dedicated" &&
+          currentScenario.value === "toolgap";
+        state.cases.unshift({
+          id,
+          room: source ? source.room : id,
+          name: title,
+          type,
+          env: state.active,
+          turns: 1,
+          gap,
+        });
+        message = gap
+          ? "示例行情工具不可用，结果中已列明数据缺口。"
+          : type === "report"
+            ? "已收到示例日报。"
+            : from
+              ? "原会话已保留，已在当前环境开始新执行。"
+              : "新会话已收到第一轮回复。";
+        render();
+        say(message);
+      }
+      function continueCase(id) {
+        const c = state.cases.find((x) => x.id === id);
+        if (!c) return;
+        if (c.env === state.active) {
+          c.turns++;
+          message = "已沿用原执行会话，收到第 " + c.turns + " 轮回复。";
+          render();
+          say(message);
+          return;
+        }
+        picked = id;
+        phase = "old";
+        show(
+          "这段对话使用了另一环境",
+          "<p>原生上下文保存在" +
+            names[c.env] +
+            "。切回原环境可以继续；在当前环境开始新执行，会从本轮请求开始。Hutian 里的旧消息仍可查看。</p>",
+          btn("close", "取消") +
+            btn("backDock", "去 Dock 切回") +
+            btn("fresh", "开始新执行", "primary"),
+        );
+      }
+      document.addEventListener("change", (e) => {
+        if (e.target.name === "env") {
+          draft = e.target.value;
+          modal.querySelector('[data-act="prepare"]').disabled =
+            draft === state.active;
+        } else if (e.target === currentScenario) reset();
+      });
+      modal.addEventListener("cancel", (e) => {
+        e.preventDefault();
+        close();
+      });
+      document.addEventListener("click", (e) => {
+        const button = e.target.closest("button[data-act]");
+        if (!button || button.disabled) return;
+        const a = button.dataset.act;
+        if (a.startsWith("continue-")) {
+          continueCase(Number(a.slice(9)));
+          return;
+        }
+        if (
+          ["overview", "codex", "settings", "docktab", "results"].includes(a)
+        ) {
+          view = a === "results" ? "results" : "dock";
+          if (["overview", "codex", "settings"].includes(a)) page = a;
+          message = "";
+          render();
+          return;
+        }
+        switch (a) {
+          case "reset":
+            reset();
+            break;
+          case "edit":
+            draft = state.active;
+            choose();
+            break;
+          case "close":
+            close();
+            break;
+          case "prev":
+            choose();
+            break;
+          case "prepare":
+            prepare();
+            break;
+          case "login":
+            login();
+            break;
+          case "loginDone":
+            state.logged = true;
+            prepare();
+            break;
+          case "resolveGate":
+            state.gate = "normal";
+            prepare();
+            break;
+          case "apply":
+            apply();
+            break;
+          case "retry":
+            state.gate = "normal";
+            prepare();
+            break;
+          case "reconcile":
+            committed();
+            break;
+          case "newchat":
+            addCase("chat");
+            break;
+          case "report":
+            addCase("report");
+            break;
+          case "backDock":
+            close();
+            view = "dock";
+            page = "codex";
+            message = "";
+            render();
+            draft = state.cases.find((c) => c.id === picked)?.env || "personal";
+            choose();
+            break;
+          case "fresh":
+            close();
+            addCase("chat", picked);
+            break;
+        }
+      });
+      reset();
+    </script>
+  </body>
+</html>
