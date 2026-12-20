@@ -3,19 +3,17 @@ import { execaSync } from "execa";
 import {
   chmod,
   copyFile,
-  lstat,
   mkdir,
-  readdir,
   readFile,
   rename,
   rm,
   rmdir,
   writeFile,
 } from "node:fs/promises";
-import { constants } from "node:fs";
 import { resolve, join } from "node:path";
 import { writeReleaseManifest } from "../apps/daemon/src/release-manifest.ts";
 import { writeBundleNotices } from "./bundle-notices.ts";
+import { prepareDeployment } from "./prepare-deployment.ts";
 
 // An existing destination is rejected by pnpm; no recursive deletion of user files.
 const root = resolve(process.argv[2] ?? ".local/bundle");
@@ -38,25 +36,9 @@ for (const [name, target] of [
     { stdio: "inherit" },
   );
 }
-// Workspace packages may be hard-linked by pnpm deploy. Detach them so later builds cannot mutate an installed release.
-async function detach(path: string): Promise<void> {
-  for (const entry of await readdir(path, { withFileTypes: true })) {
-    const file = join(path, entry.name);
-    if (entry.isDirectory()) await detach(file);
-    else if (entry.isFile() && (await lstat(file)).nlink > 1) {
-      const copy = `${file}.dock-copy-${process.pid}`;
-      await copyFile(
-        file,
-        copy,
-        constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE,
-      );
-      await rename(copy, file);
-    }
-  }
-}
-await detach(root);
 for (const target of ["daemon", "controller", "server"]) {
   const directory = join(root, target);
+  await prepareDeployment(directory, target === "daemon");
   const manifest = JSON.parse(
     await readFile(join(directory, "package.json"), "utf8"),
   );
