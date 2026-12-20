@@ -1,6 +1,15 @@
+import { fileURLToPath } from "node:url";
+import type { McpServerStdio } from "@agentclientprotocol/sdk";
 import { AcpSessionHost, type AcpInspection } from "./acp-session-host.ts";
-import { createHash } from "node:crypto";
-import { access, mkdir, stat, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  access,
+  mkdir,
+  readFile,
+  rename,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
 import {
   createAcpRuntime,
@@ -24,6 +33,8 @@ export interface DshHostEnvironment {
   stateDir: string;
   environment?: NodeJS.ProcessEnv;
   skillDirectory?: string;
+  outputDirectory?: string;
+  deviceMcpServers?: McpServerStdio[];
 }
 export type DshInspection = AcpInspection;
 export interface DshEvidence {
@@ -60,6 +71,7 @@ export interface DshHostInput<TDelivery = unknown> {
 }
 type RuntimeEnvironment = DshHostEnvironment & {
   patchPath?: string;
+  receiptPatchPath?: string;
   mcpServers?: AcpRuntimeOptions["mcpServers"];
 };
 const object = (value: unknown): Record<string, unknown> =>
@@ -89,6 +101,9 @@ export function createDshRuntime(
           "--profile",
           "acp",
           ...(environment.patchPath ? ["--patch", environment.patchPath] : []),
+          ...(environment.receiptPatchPath
+            ? ["--patch", environment.receiptPatchPath]
+            : []),
         ],
       },
     }),
@@ -108,9 +123,10 @@ export function createDshRuntime(
 }
 
 /** Add a separate named skill provider; never replace the user's existing roots. */
-export async function prepareDshEnvironment(
-  environment: DshHostEnvironment,
-): Promise<RuntimeEnvironment> {
+export async function prepareDshEnvironment({
+  outputDirectory,
+  ...environment
+}: DshHostEnvironment): Promise<RuntimeEnvironment> {
   for (const path of [
     environment.cwd,
     environment.dshHome,
@@ -126,35 +142,64 @@ export async function prepareDshEnvironment(
   if (!(await stat(environment.cwd)).isDirectory())
     throw new Error("dsh_workspace_unavailable");
   await access(environment.dshBin, 1);
-  if (!environment.skillDirectory) return environment;
   if (
-    !isAbsolute(environment.skillDirectory) ||
-    !(await stat(environment.skillDirectory)).isDirectory()
+    environment.skillDirectory &&
+    (!isAbsolute(environment.skillDirectory) ||
+      !(await stat(environment.skillDirectory)).isDirectory())
   )
     throw new Error("dsh_skill_root_unavailable");
   await mkdir(environment.stateDir, { recursive: true, mode: 0o700 });
+  // Keep the ACP process environment stable across turns while publishing the
+  // newly prepared directory before each prompt. Workers capture its value at launch.
+  if (outputDirectory) {
+    if (!isAbsolute(outputDirectory))
+      throw new Error("dsh_paths_must_be_absolute");
+    const pointer = join(environment.stateDir, "current-output-directory");
+    const temp = pointer + "." + randomUUID();
+    await writeFile(temp, outputDirectory, { mode: 0o600, flag: "wx" });
+    await rename(temp, pointer);
+    environment.environment = {
+      ...environment.environment,
+      HARNESS_DOCK_OUTPUT_PATH_FILE: pointer,
+    };
+  }
+  const receiptDirectory = join(environment.stateDir, "turn-receipts");
+  await mkdir(receiptDirectory, { recursive: true, mode: 0o700 });
+  const receiptPatchPath = join(
+    environment.stateDir,
+    "turn-receipt-patch.json",
+  );
+  const receiptPlugin = {
+    id: "harness-dock-turn-receipt",
+    name: fileURLToPath(
+      new URL("../native/dsh-turn-receipt.mjs", import.meta.url),
+    ),
+    config: { directory: receiptDirectory },
+  };
+  await writeFile(
+    receiptPatchPath,
+    JSON.stringify([{ insert: [receiptPlugin] }]),
+    { mode: 0o600 },
+  );
+  if (!environment.skillDirectory) return { ...environment, receiptPatchPath };
   const patchPath = join(
     environment.stateDir,
     `caller-skills-${hash(environment.skillDirectory)}.json`,
   );
-  // JSON is YAML-compatible. insert keeps native configuration and its providers intact.
-  const overlay = [
-    {
-      insert: [
-        {
-          id: "harness-dock-caller-skills",
-          name: "@deepseek-ai/dsh-skill-filesystem",
-          config: {
-            providerName: "harness-dock-caller",
-            includeDefaultRoots: false,
-            customSkillDirs: [environment.skillDirectory],
-          },
-        },
-      ],
+  // JSON is YAML-compatible. Both overlays leave the native profile intact.
+  const skillPlugin = {
+    id: "harness-dock-caller-skills",
+    name: "@deepseek-ai/dsh-skill-filesystem",
+    config: {
+      providerName: "harness-dock-caller",
+      includeDefaultRoots: false,
+      customSkillDirs: [environment.skillDirectory],
     },
-  ];
-  await writeFile(patchPath, JSON.stringify(overlay), { mode: 0o600 });
-  return { ...environment, patchPath };
+  };
+  await writeFile(patchPath, JSON.stringify([{ insert: [skillPlugin] }]), {
+    mode: 0o600,
+  });
+  return { ...environment, patchPath, receiptPatchPath };
 }
 
 function choices(value: unknown): string[] {
@@ -229,6 +274,20 @@ export class DshHost<TDelivery = unknown> extends AcpSessionHost<
       prepare: prepareDshEnvironment,
       runtime: runtimeFactory,
       inspect: inspection,
+      async confirmedMessageId(environment, sessionId) {
+        try {
+          return await readFile(
+            join(
+              environment.stateDir,
+              "turn-receipts",
+              hash(sessionId) + ".final",
+            ),
+            "utf8",
+          );
+        } catch {
+          return undefined;
+        }
+      },
     });
   }
 }

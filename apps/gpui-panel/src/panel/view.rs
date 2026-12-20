@@ -489,6 +489,8 @@ impl Render for Panel {
             .bg(p.background)
             .text_color(p.foreground)
             .text_sm();
+        #[cfg(target_os = "macos")]
+        let root = root.when(!window.is_fullscreen(), |root| root.child(div().h(px(28.)).flex_shrink_0()));
         #[cfg(not(target_os = "macos"))]
         let root = root.child(TitleBar::new().child(Label::new("界舟 · Harness Dock")));
         let body = div()

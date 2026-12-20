@@ -113,3 +113,203 @@ index 9ff8048f5694950edaf1e36fb4a09fcf21328961..0252cb2370b264d191448b5b99e29d99
      return options;
  }
  /**
+diff --git a/dist/handlers/background-tasks.js b/dist/handlers/background-tasks.js
+index 290a7b853e7e60eba7264bb6b7c4a454d06f6dce..efaeda9f90dd220911c2ad565a54be353473c981 100644
+--- a/dist/handlers/background-tasks.js
++++ b/dist/handlers/background-tasks.js
+@@ -180,7 +180,11 @@ export class BackgroundTaskListener {
+                             const messageId = typeof backendMessageId === "string" && backendMessageId
+                                 ? backendMessageId
+                                 : undefined;
+-                            void this.forwardText(delta, messageId);
++                            // A Dock prompt consumes its own notification on the original
++                            // ordered event stream. Out-of-band text has no turn authority.
++                            const joined = process.env.ZCODE_ACP_JOIN_BACKGROUND_BASH === "1" &&
++                                [...this.server.pendingTurns.values()].some(t => t.zcodeSid === this.zcodeSid);
++                            if (!joined) void this.forwardText(delta, messageId);
+                         }
+                     }
+                     return;
+diff --git a/dist/handlers/session.js b/dist/handlers/session.js
+index 4508234cd0eb0cb574f15d58792e8d3660323ff9..172e752cc78ce6ca89c6daad418bb732416f1eab 100644
+--- a/dist/handlers/session.js
++++ b/dist/handlers/session.js
+@@ -2329,6 +2329,10 @@ export async function runOneTurn(server, opts) {
+                 return result;
+             }
+             catch (e) {
++                // The original request has already launched native work. A retry here
++                // would run the user prompt twice instead of resuming that work.
++                if (turn.launchedBackgroundBash && e instanceof TurnFailedError)
++                    throw turnFailureRequestError(e);
+                 // Backend lost (process died / storage closed mid-turn): recover by
+                 // respawning the backend and reloading the session, then retry the
+                 // turn. The session file is intact — only the process is gone.
+@@ -3740,7 +3744,12 @@ export function turnResult(translator, stopReason) {
+  */
+ export async function runEventTurn(server, listener, monitor, differ, cx, acpSid, chunkMsgId, turn, gateArmed) {
+     const backend = await server.ensureBackend();
+-    const translator = new EventTranslator();
++    let translator = new EventTranslator();
++    // Dock owns the entire execution, including native Bash completion turns.
++    // Track only launches from this prompt; a reused session can receive old notifications.
++    const background = process.env.ZCODE_ACP_JOIN_BACKGROUND_BASH === "1" ? new Set() : null;
++    let awaitingNotification = false;
++    let joinedNotification = false;
+     differ.resetTurn();
+     const NO_PROGRESS_MS = 120_000;
+     // Stall termination policy. Two candidate liveness signals were verified
+@@ -3943,6 +3952,11 @@ export async function runEventTurn(server, listener, monitor, differ, cx, acpSid
+                 void stopBackendTurn(server, turn.zcodeSid, turn);
+                 return turnResult(translator, "max_turn_requests");
+             }
++            else if (awaitingNotification || background?.size || joinedNotification) {
++                // The caller's cancellation/deadline remains authoritative. An idle model
++                // between a Bash launch and its notification is expected.
++                nextNoProgressDecisionAt = Date.now() + NO_PROGRESS_MS;
++            }
+             else {
+                 const frozenMs = Date.now() - lastWatermarkAdvanceAt;
+                 const activeTools = [...translator.seenToolIds].filter((toolId) => !translator.finalToolIds.has(toolId)).length;
+@@ -4019,7 +4033,7 @@ export async function runEventTurn(server, listener, monitor, differ, cx, acpSid
+             }
+             return turnResult(translator, "cancelled");
+         }
+-        const ev = await listener.pollEvent(500);
++        let ev = await listener.pollEvent(500);
+         if (ev === null) {
+             // Dead-reader fast-fail: a backend whose reader died will never emit
+             // another event — without this check the loop waits out the full stall
+@@ -4056,7 +4070,7 @@ export async function runEventTurn(server, listener, monitor, differ, cx, acpSid
+             // emit its own completion event, and this branch would otherwise push
+             // stale output or return a wrong stopReason (end_turn / throw) after the
+             // user stopped.
+-            if (!turn.cancelled &&
++            if (!turn.cancelled && !awaitingNotification && !background?.size && !joinedNotification &&
+                 translator.turnStarted &&
+                 Date.now() - lastProtocolProgressAt > 15_000 &&
+                 Date.now() - lastStallCheck > 15_000) {
+@@ -4111,6 +4125,32 @@ export async function runEventTurn(server, listener, monitor, differ, cx, acpSid
+             continue;
+         }
+         recordProtocolProgress();
++        if (background) {
++            const p = ev.payload ?? {};
++            if (ev.type === "session.updated" && typeof p.taskId === "string" &&
++                p.toolName === "Bash" && translator.seenToolIds.has(p.toolCallId) &&
++                (p.status === "running" || p.status === "pending")) {
++                background.add(p.taskId);
++                turn.launchedBackgroundBash = true;
++            }
++            if (awaitingNotification) {
++                if (ev.type !== "turn.started" || p.inputSource !== "background_task" ||
++                    p.originMeta?.backgroundSource !== "bash" || !background.has(p.originMeta.workId))
++                    continue;
++                // Native notification input can batch several completed tasks under
++                // the first workId. Only consume IDs previously launched by this run.
++                background.delete(p.originMeta.workId);
++                for (const match of String(p.input ?? "").matchAll(/<task-notification>\s*<task-id>([^<]+)<\/task-id>/g))
++                    background.delete(match[1]);
++                translator = new EventTranslator();
++                joinedNotification = true;
++                awaitingNotification = false;
++                emittedText = false;
++                emittedOutput = false;
++                chunkMsgId = randomUUID();
++                log("  [background] continuing original prompt on native Bash notification");
++            }
++        }
+         // Steer-swallow guard: a send accepted while the previous turn is still
+         // generating is queued as steer input, which the backend silently DROPS
+         // when that turn ends — no new turn ever starts (no turn.started), and
+@@ -4163,7 +4203,7 @@ export async function runEventTurn(server, listener, monitor, differ, cx, acpSid
+             if (fge)
+                 turn.foregroundExecutionId = fge;
+         }
+-        const internalEvents = translator.translate(ev);
++        const internalEvents = translator.translate(ev, joinedNotification && !translator.turnStarted);
+         // Capture the turn-start timestamp for the thinking-phase hint above.
+         // Done after translate so the flag flip on the turn.started event is
+         // observed on the same iteration that processes it.
+@@ -4324,12 +4364,14 @@ export async function runEventTurn(server, listener, monitor, differ, cx, acpSid
+                 // message is formatted for display when it ultimately reaches the user.
+                 throw new TurnFailedError(translator.turnError ?? {});
+             }
+-            // Fallback: if no text streamed, surface the last assistant reply.
++            // Scope recovery to the adopted turn so a previous waiting message
++            // cannot become the final answer if the continuation has no text.
+             if (!emittedText) {
+-                const reply = await fetchLastReply(server, turn.zcodeSid, differ);
++                const reply = await fetchLastReply(server, turn.zcodeSid, differ, joinedNotification ? translator.activeTurnId : undefined);
+                 if (reply) {
+                     registerFetchedReply(translator, differ, reply);
+                     await sendTextChunk(cx, acpSid, reply.text, chunkMsgId);
++                    emittedText = true;
+                 }
+             }
+             // Turn-completion diff: emits PlanUpdate (todos) + final usage_update,
+@@ -4360,6 +4402,24 @@ export async function runEventTurn(server, listener, monitor, differ, cx, acpSid
+                 ...TURN_READ,
+                 afterMessageId: differ.historyAnchor,
+             });
++            if (background?.size) {
++                // ZCode may consume a notification inside the current model loop
++                // instead of starting another one. Its persisted synthetic user
++                // message identifies precisely which command was drained.
++                for (const message of snapshot.messages) {
++                    const info = message.info;
++                    if (info?.role === "user" && info.source === "background_task" &&
++                        info.metadata?.inputPresentation === "task_notification_steer")
++                        background.delete(info.metadata.originMeta?.workId);
++                }
++                if (background.size) {
++                    awaitingNotification = true;
++                    log("  [background] holding prompt for owned Bash notification");
++                    continue;
++                }
++            }
++            if (joinedNotification && !emittedText)
++                throw new RequestError(-32603, "Background continuation completed without a reply");
+             const completionEvents = differ.diff(snapshot);
+             for (const iev of completionEvents) {
+                 // Per-kind dedup (see deliveredReasoningMessageIds): text and reasoning
+@@ -4444,7 +4504,7 @@ function registerFetchedReply(translator, differ, reply) {
+  * fallback (a rewind that discarded the anchor's branch answers with the
+  * whole store) to a window that still contains the reply.
+  */
+-async function fetchLastReply(server, zcodeSid, differ) {
++async function fetchLastReply(server, zcodeSid, differ, ownedTurnId) {
+     for (let attempt = 0; attempt < 4; attempt++) {
+         const messages = await fetchMessages(server, zcodeSid, {
+             ...TURN_READ,
+@@ -4455,7 +4515,7 @@ async function fetchLastReply(server, zcodeSid, differ) {
+             const m = messages[i];
+             if (!m)
+                 continue;
+-            if (m.info?.role !== "assistant")
++            if (m.info?.role !== "assistant" || (ownedTurnId && m.info.anchor?.turnId !== ownedTurnId))
+                 continue;
+             // Skip messages the differ already processed (previous turns).
+             if (differ.hasSeenMessage(m))
+diff --git a/dist/translators/event-translator.js b/dist/translators/event-translator.js
+index 578f7a8d06e16b469374ff8ff3c3f2bc9a836dac..3f4f588d1efe6b0325c5eda7f68afef5145bf7ee 100644
+--- a/dist/translators/event-translator.js
++++ b/dist/translators/event-translator.js
+@@ -127,7 +127,7 @@ export class EventTranslator {
+      */
+     backgroundCallIds = new Set();
+     /** Translate one zcode event into 0..n internal events. */
+-    translate(event) {
++    translate(event, ownNotification = false) {
+         const etype = event.type ?? "";
+         const payload = event.payload ?? {};
+         const results = [];
+@@ -140,7 +140,7 @@ export class EventTranslator {
+             // So we skip every event of a background_task turn until the next
+             // user-initiated turn.started clears the flag.
+             const inputSource = payload["inputSource"];
+-            if (inputSource === "background_task") {
++            if (inputSource === "background_task" && !ownNotification) {
+                 this.skippingBackgroundTurn = true;
+                 log("  [event] turn.started (background_task) → deferring to bg listener");
+                 return results;

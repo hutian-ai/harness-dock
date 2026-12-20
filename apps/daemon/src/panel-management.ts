@@ -90,6 +90,7 @@ const request = z.strictObject({
     "stop",
     "autostart",
     "keep-awake",
+    "set-concurrency",
     "doctor",
     "test",
     "test-status",
@@ -120,6 +121,7 @@ const request = z.strictObject({
   testId: z.string().uuid().optional(),
   provider: z.enum(["codex", "dsh", "zcode"]).optional(),
   enabled: z.boolean().optional(),
+  maximum: z.int().positive().optional(),
   selectedOnly: z.boolean().optional(),
   appearance: z.enum(["system", "light", "dark"]).optional(),
   refreshProviders: z.boolean().optional(),
@@ -418,6 +420,7 @@ type PanelStatusResult = Awaited<ReturnType<typeof panelReleases>> & {
   daemonId?: string;
   providerActivity?: LocalStatus["providerActivity"];
   power?: LocalStatus["power"];
+  concurrency?: LocalStatus["concurrency"];
   overview?: LocalStatus["overview"];
   providerDetailsSupported?: boolean;
   providerDetails?: LocalStatus["providerDetails"];
@@ -541,6 +544,7 @@ export async function panelStatus(
     cwd: config.cwd,
     nodeId: config.nodeId,
     providerActivity: status?.providerActivity,
+    concurrency: status?.concurrency,
     power: status ? status.power : await idlePowerStatus(config.stateDir),
     providerDetailsSupported: status?.providerDetailsSupported === true,
     providerDetails: status?.providerDetails,
@@ -671,6 +675,20 @@ async function runNativePanelOperation(
   }
   if (options.operation === "status")
     return panelStatus(path, home, bundle, options.refreshProviders ?? true);
+  if (options.operation === "set-concurrency") {
+    if (options.enabled === undefined || options.maximum === undefined)
+      throw new Error("invalid_panel_request");
+    const config = await privateConfig(path);
+    const policy = { enabled: options.enabled, maximum: options.maximum };
+    const result = await control(config, "concurrency", policy);
+    if (!result) throw new Error("device_not_running");
+    if (
+      result.concurrency?.maximum !== policy.maximum ||
+      result.concurrency.enabled !== policy.enabled
+    )
+      throw new Error("concurrency_update_unconfirmed");
+    return panelStatus(path, home, bundle, false);
+  }
   if (options.operation === "keep-awake") {
     if (options.enabled === undefined) throw new Error("invalid_panel_request");
     const config = await privateConfig(path);
@@ -1322,6 +1340,8 @@ export function panelError(error: unknown): string {
     "log_not_found",
     "power_management_unsupported",
     "power_settings_unavailable",
+    "concurrency_update_failed",
+    "concurrency_update_unconfirmed",
     "invalid_config_file_permissions",
     "windows_private_path_unavailable",
     "windows_pipe_acl_unavailable",
@@ -1374,6 +1394,8 @@ export function panelError(error: unknown): string {
   for (const code of [
     "power_management_unsupported",
     "power_settings_unavailable",
+    "concurrency_update_failed",
+    "concurrency_update_unconfirmed",
   ])
     if (
       message === `local_control_rejected:409:${code}` ||

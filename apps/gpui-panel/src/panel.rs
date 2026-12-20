@@ -99,6 +99,7 @@ pub struct Panel {
     checked_at: Option<String>,
     diagnostic_details: bool,
     input: Entity<InputState>,
+    concurrency_editor: Option<Entity<InputState>>,
     focus: FocusHandle,
     pub appearance: Appearance,
     advanced: bool,
@@ -211,6 +212,7 @@ impl Panel {
             checked_at: None,
             diagnostic_details: false,
             input,
+            concurrency_editor: None,
             focus: cx.focus_handle(),
             appearance: Appearance::System,
             advanced: false,
@@ -764,6 +766,9 @@ impl Panel {
                         }
                         Reply::State => {
                             if this.config == config {
+                                if op == "set-concurrency" {
+                                    this.concurrency_editor = None;
+                                }
                                 if matches!(op, "status" | "test-status")
                                     && matches!(
                                         this.error_operation,
@@ -909,6 +914,7 @@ impl Panel {
     }
     fn set_config(&mut self, config: String) {
         if self.config != config {
+            self.concurrency_editor = None;
             self.checks.clear();
             self.checked_at = None;
             self.diagnostic_details = false;

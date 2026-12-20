@@ -220,6 +220,7 @@ export async function runDeviceDaemon(config: DeviceConfig): Promise<void> {
         connected: connection.connected,
         endpoint: config.endpoint,
         power: power.status,
+        concurrency: host.concurrency,
         ...(connection.connectionError
           ? { connectionError: connection.connectionError }
           : {}),
@@ -251,6 +252,7 @@ export async function runDeviceDaemon(config: DeviceConfig): Promise<void> {
       },
       () => host.refreshProviderDetails(),
       (enabled) => power.setEnabled(enabled),
+      (policy) => host.setConcurrency(policy),
     );
     connection.connect();
   } catch (error) {

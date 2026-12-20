@@ -79,7 +79,10 @@ fn main() {
         theme::Appearance::System.apply(cx);
         let bridge = bridge::Bridge::installed().expect("packaged application path");
         #[cfg(target_os = "macos")]
-        let frame = WindowOptions::default();
+        let frame = WindowOptions {
+            titlebar: Some(TitlebarOptions { appears_transparent: true, ..Default::default() }),
+            ..Default::default()
+        };
         #[cfg(not(target_os = "macos"))]
         let frame = TitleBar::window_options();
         let (handle, view) = open_window(

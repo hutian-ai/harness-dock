@@ -339,6 +339,9 @@ impl Panel {
                             .child(self.muted("近 24 小时开始及尚未结束的执行", cx).text_xs()),
                     )
                     .children(
+                        (!self.stale && self.state["concurrency"]["enabled"] == false).then(|| self.muted(format!("{running} 项执行中 · 并发不限"), cx).text_xs()),
+                    )
+                    .children(
                         capacity
                             .filter(|_| !self.stale)
                             .map(|max| self.muted(format!("{running} / {max} 并发"), cx).text_xs()),

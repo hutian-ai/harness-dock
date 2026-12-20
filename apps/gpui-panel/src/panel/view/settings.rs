@@ -152,6 +152,114 @@ impl Panel {
                         json!({"scope":scope,"id":id}), "归档已核实的旧操作锁？", "后台会再检查主机重启证据及原锁身份。仅归档旧锁，不恢复未知任务准入，不重试安装、领取邀请或重新执行任务。", window, cx)))
             }))
     }
+    fn concurrency_settings(&self, cx: &mut Context<Self>) -> GroupBox {
+        let policy = &self.state["concurrency"];
+        let maximum = policy["maximum"].as_u64();
+        let enabled = yes(policy, "enabled");
+        let unavailable = if !yes(&self.state, "running") {
+            Some("启动设备后台后可调整。")
+        } else if self.stale {
+            Some("刷新后可调整。")
+        } else if maximum.is_none() {
+            Some("更新设备后台后可调整。")
+        } else {
+            None
+        };
+        let locked = unavailable.is_some()
+            || self.busy
+            || self.interaction_pending
+            || self.connect_unconfirmed;
+        let toggle = Switch::new("limit-concurrency")
+            .accessibility_label("限制最大并发")
+            .checked(enabled)
+            .disabled(locked)
+            .on_change(cx.listener(move |this, enabled, _, cx| {
+                if let Some(maximum) = maximum {
+                    this.request(
+                        "set-concurrency",
+                        json!({"enabled": *enabled, "maximum": maximum}),
+                        Reply::State,
+                        None,
+                        cx,
+                    );
+                }
+            }));
+        let mut form = Form::horizontal()
+            .label_width(px(144.))
+            .gap_y(px(12.))
+            .child(
+                Field::new()
+                    .label_fn(move |_, cx| {
+                        preference_label(
+                            "限制最大并发",
+                            unavailable.unwrap_or("控制本设备同时执行的任务数。"),
+                            cx,
+                        )
+                    })
+                    .items_center()
+                    .child(h_flex().min_h(px(32.)).justify_end().child(toggle)),
+            );
+        if let Some(cap) = maximum.filter(|_| enabled) {
+            let mut controls = h_flex().justify_end().items_center().gap_2();
+            if let Some(input) = self.concurrency_editor.as_ref() {
+                controls = controls
+                    .child(
+                        div()
+                            .w(px(96.))
+                            .child(Input::new(input).aria_label("最大并发数").disabled(locked)),
+                    )
+                    .child(
+                        button("save-concurrency", "保存")
+                            .disabled(locked)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let value = this.concurrency_editor.as_ref().and_then(|field| {
+                                    field.read(cx).value().trim().parse::<u64>().ok()
+                                });
+                                if let Some(maximum) =
+                                    value.filter(|n| *n > 0 && *n <= 9_007_199_254_740_991)
+                                {
+                                    this.request(
+                                        "set-concurrency",
+                                        json!({"enabled": true, "maximum":maximum}),
+                                        Reply::State,
+                                        None,
+                                        cx,
+                                    );
+                                } else {
+                                    this.error = Some("请输入有效的正整数。".into());
+                                    cx.notify();
+                                }
+                            })),
+                    )
+                    .child(
+                        button("cancel-concurrency", "取消")
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.concurrency_editor = None;
+                                cx.notify();
+                            })),
+                    );
+            } else {
+                controls = controls.child(Label::new(cap.to_string())).child(
+                    button("edit-concurrency", "修改")
+                        .disabled(locked)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.concurrency_editor = Some(cx.new(|cx| {
+                                InputState::new(window, cx).default_value(cap.to_string())
+                            }));
+                            cx.notify();
+                        })),
+                );
+            }
+            form = form.child(
+                Field::new()
+                    .label("最大并发数")
+                    .items_center()
+                    .child(controls),
+            );
+        }
+        surface().title(section_title("任务执行")).child(form)
+    }
     fn settings_preferences(&self, cx: &mut Context<Self>) -> GroupBox {
         let power = &self.state["power"];
         let power_unavailable = if !cfg!(target_os = "macos") {
@@ -183,13 +291,29 @@ impl Panel {
         let power_control = Switch::new("keep-awake")
             .checked(yes(power, "enabled"))
             .accessibility_label("后台运行时保持电脑唤醒")
-            .disabled(power_unavailable.is_some() || self.busy || self.interaction_pending || self.connect_unconfirmed)
+            .disabled(
+                power_unavailable.is_some()
+                    || self.busy
+                    || self.interaction_pending
+                    || self.connect_unconfirmed,
+            )
             .on_change(cx.listener(|this, enabled, _, cx| {
-                if this.stale || this.busy || this.interaction_pending || this.connect_unconfirmed
-                    || !yes(&this.state, "running") || !yes(&this.state["power"], "supported") {
+                if this.stale
+                    || this.busy
+                    || this.interaction_pending
+                    || this.connect_unconfirmed
+                    || !yes(&this.state, "running")
+                    || !yes(&this.state["power"], "supported")
+                {
                     return;
                 }
-                this.request("keep-awake", json!({ "enabled": *enabled }), Reply::State, None, cx);
+                this.request(
+                    "keep-awake",
+                    json!({ "enabled": *enabled }),
+                    Reply::State,
+                    None,
+                    cx,
+                );
             }));
         let unavailable = if cfg!(windows) {
             Some("Windows 尚未提供自动启动。")
@@ -288,6 +412,7 @@ impl Panel {
             .children(self.page_feedback(cx))
             .max_w(px(680.))
             .child(self.settings_preferences(cx))
+            .child(self.concurrency_settings(cx))
             .children(has_recovery.then(|| self.settings_recoveries(cx)))
             .children(configured.then(|| self.settings_technical(cx)))
             .into_any_element()

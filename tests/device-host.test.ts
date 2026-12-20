@@ -69,7 +69,10 @@ test(
         endpoint: "ws://127.0.0.1:1/",
         cwd: root,
         stateDir: join(root, "state"),
-        resources: { maxStateBytes: 2 * 1024 * 1024 },
+        resources: {
+          maxStateBytes: 2 * 1024 * 1024,
+          maxConcurrentExecutions: 2,
+        },
         providers: {
           codex: { executable, home: root },
           dsh: { disabled: true },

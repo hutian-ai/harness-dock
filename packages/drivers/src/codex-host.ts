@@ -1,3 +1,4 @@
+import type { McpServerStdio } from "@agentclientprotocol/sdk";
 import { createHash } from "node:crypto";
 import { access, stat } from "node:fs/promises";
 import { isAbsolute, relative, sep } from "node:path";
@@ -21,6 +22,7 @@ export interface CodexHostEnvironment extends Omit<
   CodexExecutionConfig,
   "mcpServers"
 > {
+  deviceMcpServers?: McpServerStdio[];
   serviceTier?: string;
 }
 export interface CodexHostInput<TDelivery> extends CodexExecutionInput {
@@ -154,6 +156,12 @@ export class CodexHost<TDelivery = unknown> {
       if (this.#session?.key !== key) {
         await this.#release();
         await prepareCodexEnvironment(environment);
+        const deviceServers = environment.deviceMcpServers ?? [];
+        if (
+          input.tools.definitions.length &&
+          deviceServers.some((server) => server.name === input.tools.name)
+        )
+          throw new Error("device_mcp_name_conflict");
         const lifetime = new AbortController();
         const endpoint = input.tools.definitions.length
           ? await createMcpBridge<TDelivery>({
@@ -168,7 +176,9 @@ export class CodexHost<TDelivery = unknown> {
           bridge: endpoint,
           executor: new CodexExecutor({
             ...environment,
-            mcpServers: endpoint ? [endpoint.descriptor] : [],
+            mcpServers: endpoint
+              ? [...deviceServers, endpoint.descriptor]
+              : deviceServers,
           }),
         };
       }

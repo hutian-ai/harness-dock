@@ -42,6 +42,10 @@ export async function writePanelControlFixture(bundle: string): Promise<void> {
     await writeFile(target, outputText);
   };
   await compile(
+    join(root, "apps/daemon/src/device-resources.ts"),
+    join(bundle, "dist/device-resources.js"),
+  );
+  await compile(
     join(root, "apps/daemon/src/local-control.ts"),
     join(bundle, "dist/local-control.js"),
   );

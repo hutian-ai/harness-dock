@@ -24,6 +24,7 @@ export interface PreparedDirectories {
   workdir: string;
   skillDirectory: string;
   outputDirectory: string;
+  workspaceOutput?: { dev: number; ino: number };
 }
 export interface DeviceOutput {
   reference: string;
@@ -116,6 +117,7 @@ export async function prepareDirectories(
   sessionKey: string,
   files: DeviceFile[],
   cwd: string,
+  workspaceOutput = false,
 ): Promise<PreparedDirectories> {
   if (!Array.isArray(files) || files.length > MAX_FILES)
     throw new Error("file_limits_exceeded");
@@ -205,6 +207,18 @@ export async function prepareDirectories(
         await handle.close();
       }
     }
+    if (workspaceOutput) {
+      // The native sandbox already permits the configured workspace. Reserve a fresh
+      // private directory for this receipt and never adopt an existing user's directory.
+      const verify = await checkedDirectories(cwd, cwd);
+      const output = await mkdtemp(join(cwd, ".harness-dock-output-"));
+      await verify();
+      const info = await lstat(output);
+      if (!info.isDirectory() || info.isSymbolicLink())
+        throw new Error("unsafe_output_path");
+      result.outputDirectory = output;
+      return { ...result, workspaceOutput: { dev: info.dev, ino: info.ino } };
+    }
     return result;
   } catch (error) {
     await rm(root, { recursive: true, force: true });
@@ -216,12 +230,19 @@ export async function prepareDirectories(
 export async function collectFiles(
   stateDir: string,
   directory: string,
+  identity?: { dev: number; ino: number },
 ): Promise<DeviceOutput[]> {
   const result: DeviceOutput[] = [];
   let total = 0,
     visited = 0;
   const root = resolve(directory);
   const verifyRoot = await checkedDirectories(stateDir, root);
+  if (identity) {
+    const info = await lstat(root);
+    if (info.dev !== identity.dev || info.ino !== identity.ino)
+      throw new Error("unsafe_output_path");
+    await verifyRoot();
+  }
   async function visit(folder: string, depth: number): Promise<void> {
     if (depth > 12) throw new Error("file_limits_exceeded");
     const verifyFolder = await checkedDirectories(stateDir, folder);
@@ -296,7 +317,14 @@ export async function collectFiles(
 export async function releaseDirectories(
   stateDir: string,
   runId: string,
+  directories?: PreparedDirectories,
 ): Promise<void> {
+  if (directories?.workspaceOutput)
+    await removeManagedDirectory(
+      directories.workdir,
+      directories.outputDirectory,
+      directories.workspaceOutput,
+    );
   await removeManagedDirectory(
     stateDir,
     join(stateDir, "prepared", digest(runId)),
@@ -306,6 +334,7 @@ export async function releaseDirectories(
 async function removeManagedDirectory(
   stateDir: string,
   target: string,
+  identity?: { dev: number; ino: number },
 ): Promise<void> {
   let verifyParents: () => Promise<void>;
   try {
@@ -333,6 +362,11 @@ async function removeManagedDirectory(
         );
   try {
     const expected = handle ? await handle.stat() : await lstat(target);
+    if (
+      identity &&
+      (identity.dev !== expected.dev || identity.ino !== expected.ino)
+    )
+      throw new Error("unsafe_managed_directory");
     await verifyTarget();
     const quarantine = await mkdtemp(join(stateDir, ".release-"));
     const verifyQuarantine = await checkedDirectories(stateDir, quarantine);
@@ -402,6 +436,7 @@ export async function verifySkillFiles(
 export async function managedStateBytes(
   stateDir: string,
   maxBytes: number,
+  workspaceOutputs: PreparedDirectories[] = [],
 ): Promise<number> {
   let bytes = 0,
     visited = 0;
@@ -458,6 +493,18 @@ export async function managedStateBytes(
     await flush();
   }
   await visit(stateDir, 0, await inspect(stateDir, 0));
+  for (const { outputDirectory, workspaceOutput } of workspaceOutputs) {
+    if (bytes >= maxBytes) break;
+    if (!workspaceOutput || outputDirectory.startsWith(resolve(stateDir) + sep))
+      continue;
+    const info = await inspect(outputDirectory, 0);
+    if (
+      info &&
+      info.dev === workspaceOutput.dev &&
+      info.ino === workspaceOutput.ino
+    )
+      await visit(outputDirectory, 0, info);
+  }
   return bytes;
 }
 

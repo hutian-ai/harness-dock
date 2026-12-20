@@ -1,6 +1,14 @@
+import { z } from "zod";
+
+export const concurrencyPolicySchema = z.strictObject({
+  enabled: z.boolean(),
+  maximum: z.int().positive(),
+});
+export type ConcurrencyPolicy = z.infer<typeof concurrencyPolicySchema>;
+
 /** Owner-configured bounds; execution requests cannot raise these limits. */
 export const DEVICE_RESOURCES = {
-  maxConcurrentExecutions: 2,
+  maxConcurrentExecutions: 10,
   idleTimeoutMs: 10 * 60_000,
   historyRetentionMs: 7 * 24 * 60 * 60_000,
   preparationTtlMs: 24 * 60 * 60_000,
@@ -27,7 +35,6 @@ export function resourceLimits(
       throw new Error("invalid_resource_limit");
   const limits = { ...DEVICE_RESOURCES, ...input };
   if (
-    limits.maxConcurrentExecutions > 8 ||
     limits.idleTimeoutMs > 2_147_483_647 ||
     limits.maxPageBytes < limits.maxEventBytes ||
     limits.maxRunEventBytes < limits.maxEventBytes

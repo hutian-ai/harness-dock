@@ -68,7 +68,10 @@ export interface ProviderAdapter {
     input: Pick<
       ProviderExecution,
       "sessionKey" | "workdir" | "skillDirectory" | "config"
-    >,
+    > & {
+      outputDirectory?: string;
+      deviceMcpServers?: CodexHostEnvironment["deviceMcpServers"];
+    },
   ): unknown;
   execute(input: ProviderExecution, environment?: unknown): Promise<unknown>;
   close(): Promise<void>;
@@ -150,8 +153,10 @@ function createDshAdapter(
       digest(input.sessionKey),
       "execution",
     ),
+    outputDirectory: input.outputDirectory,
     skillDirectory: input.skillDirectory,
     environment: options.environment,
+    deviceMcpServers: input.deviceMcpServers,
   });
   return {
     async inspect(signal) {
@@ -244,6 +249,7 @@ function createZcodeAdapter(
       "execution",
     ),
     environment: options.environment,
+    deviceMcpServers: input.deviceMcpServers,
   });
   return {
     async inspect(signal) {
@@ -326,13 +332,7 @@ const interactions = ["options", "form", "url"] as const;
 /** Codex policy and native recovery stay outside device admission. */
 export function createProviderAdapter(
   provider: DiscoveredProvider,
-  options: {
-    cwd: string;
-    stateDir: string;
-    environment: NodeJS.ProcessEnv;
-    codex: CodexHostPort;
-    inspection?: unknown;
-  },
+  options: ProviderAdapterOptions & { codex: CodexHostPort },
 ): ProviderAdapter {
   if (provider.key !== "codex") throw new Error("unsupported_provider");
   let inspection = options.inspection as CodexInspection;
@@ -357,6 +357,7 @@ export function createProviderAdapter(
     nativeMemory:
       input.config.nativeMemory === "disabled" ? "disabled" : undefined,
     environment: options.environment,
+    deviceMcpServers: input.deviceMcpServers,
   });
   return {
     async inspect(signal) {

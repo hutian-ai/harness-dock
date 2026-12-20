@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { assertWindowsPrivatePath } from "@harness-dock/drivers";
 import type { PreparedDirectories } from "./device-files.ts";
 import {
+  concurrencyPolicySchema,
+  type ConcurrencyPolicy,
   resourceLimits,
   type DeviceResourceLimits,
 } from "./device-resources.ts";
@@ -141,6 +143,7 @@ export async function readStoredActivity(
 export class DeviceStore {
   readonly #db: DatabaseSync;
   readonly #limits: DeviceResourceLimits;
+  #concurrency: ConcurrencyPolicy;
   #overview?: DeviceOverview;
   constructor(
     nodeId: string,
@@ -165,12 +168,19 @@ export class DeviceStore {
         CREATE INDEX IF NOT EXISTS device_executions_created ON device_executions(json_extract(value,'$.createdAt'));
         CREATE INDEX IF NOT EXISTS device_preparations_session ON device_preparations(json_extract(value,'$.sessionKey'));
         CREATE TABLE IF NOT EXISTS device_event_stats (run_id TEXT PRIMARY KEY, event_count INTEGER NOT NULL, event_bytes INTEGER NOT NULL, truncated INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS device_concurrency (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS device_admission_recovery (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS device_closed_sessions (session_key TEXT PRIMARY KEY);
         INSERT OR IGNORE INTO device_event_stats(run_id,event_count,event_bytes) SELECT run_id,count(*),sum(length(CAST(payload AS BLOB))) FROM device_events GROUP BY run_id;
         COMMIT;`);
       const owner = this.#db.prepare("SELECT id FROM node").get();
       if (owner && owner.id !== nodeId) throw new Error("state_node_mismatch");
+      const saved = this.#db
+        .prepare("SELECT value FROM device_concurrency WHERE id=1")
+        .get();
+      this.#concurrency = saved
+        ? concurrencyPolicySchema.parse(JSON.parse(String(saved.value)))
+        : { enabled: true, maximum: this.#limits.maxConcurrentExecutions };
       if (!owner) this.#db.prepare("INSERT INTO node VALUES (?)").run(nodeId);
       this.#db
         .prepare(
@@ -204,6 +214,14 @@ export class DeviceStore {
       .prepare("SELECT value FROM device_preparations WHERE run_id=?")
       .get(runId);
     return row ? JSON.parse(String(row.value)) : undefined;
+  }
+  workspaceOutputs(): PreparedDirectories[] {
+    return this.#db
+      .prepare(
+        "SELECT json_extract(value,'$.directories') AS directories FROM device_preparations WHERE json_extract(value,'$.directories.workspaceOutput') IS NOT NULL AND coalesce(json_extract(value,'$.released'),0)=0",
+      )
+      .all()
+      .map((row) => JSON.parse(String(row.directories)));
   }
   prepare(runId: string, value: StoredPreparation): void {
     this.#db
@@ -265,6 +283,19 @@ export class DeviceStore {
       .run(encoded, execution.runId);
     this.#overview = undefined;
   }
+  get concurrency(): ConcurrencyPolicy {
+    return { ...this.#concurrency };
+  }
+  setConcurrency(value: ConcurrencyPolicy): void {
+    const policy = concurrencyPolicySchema.parse(value);
+    this.#db
+      .prepare(
+        "INSERT OR REPLACE INTO device_concurrency(id,value) VALUES(1,?)",
+      )
+      .run(JSON.stringify(policy));
+    this.#concurrency = policy;
+    this.#overview = undefined;
+  }
   overview(now = Date.now()): DeviceOverview {
     // The control handler reads status several times per request. Reuse its bounded projection.
     if (
@@ -276,7 +307,7 @@ export class DeviceStore {
         this.#db,
         "live",
         now,
-        this.#limits.maxConcurrentExecutions,
+        this.#concurrency.enabled ? this.#concurrency.maximum : undefined,
       );
     return this.#overview;
   }

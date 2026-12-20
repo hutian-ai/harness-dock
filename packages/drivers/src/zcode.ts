@@ -1,3 +1,4 @@
+import type { McpServerStdio } from "@agentclientprotocol/sdk";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
@@ -15,6 +16,7 @@ export interface ZcodeHostEnvironment {
   cwd: string;
   stateDir: string;
   zcodeHome: string;
+  deviceMcpServers?: McpServerStdio[];
   zcodeBin: string;
   environment?: NodeJS.ProcessEnv;
   mcpServers?: AcpRuntimeOptions["mcpServers"];
@@ -88,6 +90,7 @@ export function createZcodeRuntime(
       ZCODE_ACP_MODE: "build",
       ZCODE_ACP_QUOTA_AUTO_RESUME: "0",
       ZCODE_ACP_REMOTE: "0",
+      ZCODE_ACP_JOIN_BACKGROUND_BASH: "1",
       ZCODE_ACP_SHOW_COMPLETION_STATUS: "0",
     },
     mcpServers: environment.mcpServers,

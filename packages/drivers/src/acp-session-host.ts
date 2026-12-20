@@ -1,3 +1,4 @@
+import type { McpServerStdio } from "@agentclientprotocol/sdk";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -30,6 +31,7 @@ export interface AcpInspection {
 }
 
 export interface AcpHostEnvironment {
+  deviceMcpServers?: McpServerStdio[];
   cwd: string;
   stateDir: string;
 }
@@ -44,6 +46,10 @@ export interface AcpHostDialect<E extends AcpHostEnvironment> {
   inspect(options: unknown, initialization: AcpInitialization): AcpInspection;
   effortKey?: string;
   finalMessage?: "last-on-end-turn";
+  confirmedMessageId?(
+    environment: E,
+    sessionId: string,
+  ): Promise<string | undefined>;
 }
 export interface AcpEvidence {
   runId: string;
@@ -88,7 +94,6 @@ export interface AcpHostInput<
 type TurnState = {
   rpcId?: number | string;
   promptSent: boolean;
-  lastContent?: "message" | "tool";
   terminal?: Pick<AcpEvidence, "state" | "stopReason" | "error">;
   tools: Map<string, Record<string, unknown>>;
 };
@@ -175,6 +180,7 @@ export class AcpSessionHost<E extends AcpHostEnvironment, TDelivery = unknown> {
     if (
       direction === "outbound" &&
       message.method === "session/prompt" &&
+      object(message.params).sessionId === this.#session?.sessionId &&
       (typeof message.id === "number" || typeof message.id === "string")
     ) {
       turn.rpcId = message.id;
@@ -210,7 +216,16 @@ export class AcpSessionHost<E extends AcpHostEnvironment, TDelivery = unknown> {
         };
       }
     }
-    if (direction !== "inbound" || message.method !== "session/update") return;
+    // Session loading can replay pending tool calls from earlier turns. Only
+    // the current prompt can supply detail for this turn's permission card.
+    if (
+      direction !== "inbound" ||
+      message.method !== "session/update" ||
+      !turn.promptSent ||
+      turn.terminal ||
+      object(message.params).sessionId !== this.#session?.sessionId
+    )
+      return;
     const update = object(object(message.params).update);
     if (
       !["tool_call", "tool_call_update"].includes(
@@ -249,7 +264,12 @@ export class AcpSessionHost<E extends AcpHostEnvironment, TDelivery = unknown> {
       outputAbort.signal,
     ]);
     const answer = new AnswerBudget();
-    const settledTools = new Map<string, string>();
+    let finalCandidate: AcpEvidence["messages"][number] | undefined;
+    let unconfirmedTurnInfo = false;
+    const settledTools = new Map<
+      string,
+      { status: string; outputHash?: string }
+    >();
     let target = "";
     const save = async () => {
       if (!evidence) return;
@@ -282,6 +302,12 @@ export class AcpSessionHost<E extends AcpHostEnvironment, TDelivery = unknown> {
       );
       if (this.#session?.key !== key) {
         await this.#release();
+        const deviceServers = environment.deviceMcpServers ?? [];
+        if (
+          input.tools.definitions.length &&
+          deviceServers.some((server) => server.name === input.tools.name)
+        )
+          throw new Error("device_mcp_name_conflict");
         const lifetime = new AbortController();
         const bridge = input.tools.definitions.length
           ? await createMcpBridge<TDelivery>({
@@ -296,7 +322,12 @@ export class AcpSessionHost<E extends AcpHostEnvironment, TDelivery = unknown> {
           bridge,
           lifetime,
           runtime: this.dialect.runtime(
-            { ...environment, mcpServers: bridge ? [bridge.descriptor] : [] },
+            {
+              ...environment,
+              mcpServers: bridge
+                ? [...deviceServers, bridge.descriptor]
+                : deviceServers,
+            },
             undefined,
             {
               onAcpMessage: (direction, value) => {
@@ -373,7 +404,14 @@ export class AcpSessionHost<E extends AcpHostEnvironment, TDelivery = unknown> {
         timeoutMs: 0,
         signal,
         onPermissionRequest: async (request, context) => {
-          if (!active || signal.aborted || context.signal.aborted)
+          if (
+            !active ||
+            !turn.promptSent ||
+            turn.terminal ||
+            request.sessionId !== session.sessionId ||
+            signal.aborted ||
+            context.signal.aborted
+          )
             return { outcome: "cancel" };
           const raw = request.raw;
           const details = {
@@ -425,18 +463,33 @@ export class AcpSessionHost<E extends AcpHostEnvironment, TDelivery = unknown> {
               typeof raw.update.toolCallId === "string"
                 ? raw.update.toolCallId
                 : undefined;
-            // ZCode can repeat a settled tool's terminal update after its final
-            // answer. That duplicate is not a new action after the answer.
-            const duplicateTerminal =
+            // ZCode can replay settled tools after the answer, including a
+            // completed -> failed correction carrying the same original error.
+            const previous = toolCallId
+              ? settledTools.get(toolCallId)
+              : undefined;
+            const terminal = status === "completed" || status === "failed";
+            const output = raw.update.rawOutput;
+            const outputHash =
+              terminal && typeof output === "string" && output.trim()
+                ? hash(output)
+                : undefined;
+            const repeatedTerminal =
               raw.update.sessionUpdate === "tool_call_update" &&
-              toolCallId !== undefined &&
-              typeof status === "string" &&
-              settledTools.get(toolCallId) === status;
-            if (!duplicateTerminal) turn.lastContent = "tool";
-            if (toolCallId && (status === "completed" || status === "failed")) {
+              previous &&
+              (previous.status === status ||
+                (previous.status === "completed" &&
+                  status === "failed" &&
+                  outputHash !== undefined &&
+                  previous.outputHash === outputHash));
+            if (!repeatedTerminal) finalCandidate = undefined;
+            if (toolCallId && terminal) {
               if (!settledTools.has(toolCallId) && settledTools.size >= 10_000)
                 settledTools.delete(settledTools.keys().next().value!);
-              settledTools.set(toolCallId, status);
+              settledTools.set(toolCallId, {
+                status,
+                ...(outputHash ? { outputHash } : {}),
+              });
             } else if (toolCallId && status) settledTools.delete(toolCallId);
           }
           if (
@@ -446,20 +499,31 @@ export class AcpSessionHost<E extends AcpHostEnvironment, TDelivery = unknown> {
             const text = object(raw.update.content).text;
             if (typeof text !== "string")
               throw new Error(`${this.dialect.agent}_message_invalid`);
-            turn.lastContent = "message";
             answer.add(text);
             const id =
               typeof raw.update.messageId === "string"
                 ? raw.update.messageId
                 : `message-${evidence.messages.length}`;
-            const existing = evidence.messages.find(
-              (message) => message.id === id,
-            );
-            if (existing) existing.text += text;
-            else {
+            let message = evidence.messages.find((entry) => entry.id === id);
+            if (!message) {
               if (evidence.messages.length >= 10_000)
                 throw new Error("resource_exhausted:answer_messages");
-              evidence.messages.push({ id, text });
+              message = { id, text: "" };
+              evidence.messages.push(message);
+            }
+            message.text += text;
+            if (
+              this.dialect.finalMessage === "last-on-end-turn" &&
+              text.trim()
+            ) {
+              if (id.startsWith("turninfo_")) {
+                // The pinned ZCode bridge emits a separate status message for both
+                // successful and early stops. Only its known success line is neutral.
+                if (!/^✓ (?:completed|已完成)(?:$| · )/u.test(text))
+                  unconfirmedTurnInfo = true;
+              } else {
+                finalCandidate = message;
+              }
             }
           }
           if (raw.event) await input.onEvent(raw.event);
@@ -477,11 +541,24 @@ export class AcpSessionHost<E extends AcpHostEnvironment, TDelivery = unknown> {
         this.dialect.finalMessage === "last-on-end-turn" &&
         evidence.state === "completed" &&
         evidence.stopReason === "end_turn" &&
-        turn.lastContent === "message"
+        finalCandidate &&
+        !unconfirmedTurnInfo
       ) {
         for (const message of evidence.messages) message.phase = "commentary";
+        finalCandidate.phase = "final_answer";
+      }
+      if (
+        this.dialect.confirmedMessageId &&
+        evidence.sessionId &&
+        evidence.state === "completed" &&
+        evidence.stopReason === "end_turn"
+      ) {
+        const id = await this.dialect.confirmedMessageId(
+          environment,
+          evidence.sessionId,
+        );
         const last = evidence.messages.at(-1);
-        if (last && !last.id.startsWith("turninfo_"))
+        if (id && last?.id === id && last.text.trim())
           last.phase = "final_answer";
       }
       retain =

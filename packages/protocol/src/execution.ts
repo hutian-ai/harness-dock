@@ -88,6 +88,7 @@ export interface DeviceInventory {
     release: string;
     hostname: string;
   };
+  concurrency?: { enabled: boolean; maximum: number };
   activeRunIds: string[];
   unresolvedRunIds: string[];
   resources: Record<string, number>;
@@ -221,7 +222,12 @@ export type DeviceExecutionCallbackResult =
 export interface DeviceRequestMap {
   inventory: { params: { refresh?: boolean }; result: DeviceInventory };
   prepare: {
-    params: { runId: string; sessionKey?: string; files?: DeviceFile[] };
+    params: {
+      runId: string;
+      sessionKey?: string;
+      files?: DeviceFile[];
+      workspaceOutput?: boolean;
+    };
     result: DevicePreparedDirectories;
   };
   execute: { params: DeviceExecuteInput; result: DeviceExecutionResponse };

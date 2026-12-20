@@ -17,6 +17,7 @@ import {
   type NativePermissionDecision,
 } from "@harness-dock/drivers";
 import type { DeviceConfig } from "./config.ts";
+import { readDeviceMcpServers } from "./device-mcp.ts";
 import type {
   DeviceInventory,
   DeviceExecuteInput as PublicExecuteInput,
@@ -36,6 +37,7 @@ import {
 import { DeviceStore, type StoredExecution } from "./device-store.ts";
 import {
   resourceLimits,
+  type ConcurrencyPolicy,
   type DeviceResourceLimits,
 } from "./device-resources.ts";
 import { ObservationWriter } from "./observation-writer.ts";
@@ -326,7 +328,11 @@ export class DeviceHost {
     for (const prepared of this.#store.expirePreparations(
       Date.now() - this.#limits.preparationTtlMs,
     )) {
-      await releaseDirectories(this.config.stateDir, prepared.runId);
+      await releaseDirectories(
+        this.config.stateDir,
+        prepared.runId,
+        prepared.directories,
+      );
       this.#store.markReleased(prepared.runId);
     }
   }
@@ -342,7 +348,12 @@ export class DeviceHost {
     const stateBytes = await observeStartup(
       runId,
       "device_capacity_state_bytes",
-      () => managedStateBytes(this.config.stateDir, this.#limits.maxStateBytes),
+      () =>
+        managedStateBytes(
+          this.config.stateDir,
+          this.#limits.maxStateBytes,
+          this.#store.workspaceOutputs(),
+        ),
     );
     if (stateBytes >= this.#limits.maxStateBytes)
       throw new Error("resource_exhausted:managed_state_bytes");
@@ -369,6 +380,12 @@ export class DeviceHost {
     )
       throw new Error("device_busy");
     await this.#inspectInventory(true);
+  }
+  get concurrency() {
+    return this.#store.concurrency;
+  }
+  setConcurrency(value: ConcurrencyPolicy) {
+    return this.#maintain(async () => this.#store.setConcurrency(value), true);
   }
   get overview() {
     return this.#store.overview();
@@ -851,6 +868,7 @@ export class DeviceHost {
       },
       activeRunIds: this.activeRunIds,
       unresolvedRunIds: this.#store.unresolved(),
+      concurrency: this.concurrency,
       resources: this.#limits,
       providers: (this.#providers ?? []).map((provider) => ({
         ...provider,
@@ -868,7 +886,11 @@ export class DeviceHost {
       sessionKey =
         input.sessionKey === undefined ? runId : identity(input.sessionKey);
     const fingerprint = digest(
-      canonical({ sessionKey, files: input.files ?? [] }),
+      canonical({
+        sessionKey,
+        files: input.files ?? [],
+        ...(input.workspaceOutput === true ? { workspaceOutput: true } : {}),
+      }),
     );
     const queuedAt = performance.now();
     return observeStartup(runId, "device_prepare", () =>
@@ -913,6 +935,7 @@ export class DeviceHost {
                     sessionKey,
                     (input.files ?? []) as DeviceFile[],
                     this.config.cwd,
+                    input.workspaceOutput === true,
                   ),
               );
               await observeStartup(
@@ -1004,7 +1027,11 @@ export class DeviceHost {
                     }),
                 };
               }
-              if (this.#active.size >= this.#limits.maxConcurrentExecutions)
+              const concurrency = this.concurrency;
+              if (
+                concurrency.enabled &&
+                this.#active.size >= concurrency.maximum
+              )
                 throw new Error("device_busy");
               const key = input.sessionKey ?? input.runId;
               if (
@@ -1053,9 +1080,7 @@ export class DeviceHost {
               const adapterKey = `${input.provider}:${key}`;
               let retained = this.#sessions.get(adapterKey);
               if (!retained) {
-                if (
-                  this.#sessions.size >= this.#limits.maxConcurrentExecutions
-                ) {
+                if (this.#sessions.size >= concurrency.maximum) {
                   const idle = [...this.#sessions].find(
                     ([, session]) =>
                       ![...this.#active.values()].some(
@@ -1094,6 +1119,13 @@ export class DeviceHost {
                 workdir: prepared.directories.workdir,
                 config,
                 skillDirectory: prepared.directories.skillDirectory,
+                ...(prepared.directories.workspaceOutput
+                  ? { outputDirectory: prepared.directories.outputDirectory }
+                  : {}),
+                deviceMcpServers: await readDeviceMcpServers(
+                  this.config.stateDir,
+                  input.provider,
+                ),
               });
               const record: StoredExecution = {
                 runId: input.runId,
@@ -1446,8 +1478,11 @@ export class DeviceHost {
       if (!prepared || prepared.released)
         throw new Error("preparation_not_found");
       return collectFiles(
-        this.config.stateDir,
+        prepared.directories.workspaceOutput
+          ? prepared.directories.workdir
+          : this.config.stateDir,
         prepared.directories.outputDirectory,
+        prepared.directories.workspaceOutput,
       );
     }, true);
   }
@@ -1468,7 +1503,11 @@ export class DeviceHost {
         const execution = this.#store.get(runId);
         if (execution?.state === "running" || execution?.state === "unknown")
           throw new Error("unresolved_execution");
-        await releaseDirectories(this.config.stateDir, runId);
+        await releaseDirectories(
+          this.config.stateDir,
+          runId,
+          prepared.directories,
+        );
         this.#store.markReleased(runId);
         if (!this.#active.size) this.#store.expireDetails();
         return null;

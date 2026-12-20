@@ -18,6 +18,11 @@ import type { ProviderDetails } from "./provider-details.ts";
 import type { DeviceOverview } from "./device-overview.ts";
 import type { DevicePowerStatus } from "./device-power.ts";
 
+import {
+  concurrencyPolicySchema,
+  type ConcurrencyPolicy,
+} from "./device-resources.ts";
+
 export interface SelfTestRequest {
   id: string;
   provider?: SelfTestProvider;
@@ -40,6 +45,7 @@ export interface LocalStatus {
   unresolvedRunIds?: string[];
   connectionError?: string;
   power?: DevicePowerStatus;
+  concurrency?: ConcurrencyPolicy;
   admissionRecovery?: AdmissionRecoveryStatus;
   selfTest?: SelfTestSnapshot;
   selfTests?: SelfTestSnapshot[];
@@ -153,6 +159,7 @@ export async function serveControl(
   },
   refreshProviderDetails?: () => Promise<void>,
   setPowerEnabled?: (enabled: boolean) => Promise<void>,
+  setConcurrency?: (policy: ConcurrencyPolicy) => Promise<void>,
 ) {
   if (process.platform === "win32")
     await (
@@ -195,7 +202,38 @@ export async function serveControl(
     res.setHeader("Content-Type", "application/json");
     if (req.method === "GET" && req.url === "/status")
       res.end(JSON.stringify(status()));
-    else if (req.method === "POST" && req.url === "/power") {
+    else if (req.method === "POST" && req.url === "/concurrency") {
+      if (!setConcurrency) {
+        res
+          .writeHead(409)
+          .end(JSON.stringify({ error: "concurrency_unsupported" }));
+        return;
+      }
+      readControlBody(req, res, "invalid_local_control_request", (body) => {
+        let input: ConcurrencyPolicy;
+        try {
+          if (req.headers["content-type"] !== "application/json")
+            throw new Error();
+          input = concurrencyPolicySchema.parse(
+            JSON.parse(body.toString("utf8")),
+          );
+        } catch {
+          res
+            .writeHead(400)
+            .end(JSON.stringify({ error: "invalid_local_control_request" }));
+          return;
+        }
+        void Promise.resolve()
+          .then(() => setConcurrency(input))
+          .then(
+            () => res.end(JSON.stringify(status())),
+            () =>
+              res
+                .writeHead(409)
+                .end(JSON.stringify({ error: "concurrency_update_failed" })),
+          );
+      });
+    } else if (req.method === "POST" && req.url === "/power") {
       if (!setPowerEnabled) {
         res
           .writeHead(409)
@@ -449,8 +487,9 @@ export async function control(
     | "self-test-status"
     | "prepare-admission-recovery"
     | "resume-admission"
+    | "concurrency"
     | "power",
-  params?: SelfTestRequest | { enabled: boolean },
+  params?: SelfTestRequest | ConcurrencyPolicy | { enabled: boolean },
 ): Promise<(LocalStatus & { stopped?: boolean }) | null> {
   const testRequest = method === "self-test" || method === "self-test-status";
   const readOnly = method === "status" || method === "self-test-status";
@@ -459,6 +498,10 @@ export async function control(
   const recovery =
     method === "resume-admission" ? recoveryRequest(params) : undefined;
   const power = method === "power" ? powerRequest(params) : undefined;
+  const concurrency =
+    method === "concurrency"
+      ? concurrencyPolicySchema.parse(params)
+      : undefined;
   const input = test
     ? JSON.stringify({
         id: test.id,
@@ -468,8 +511,16 @@ export async function control(
       ? JSON.stringify({ id: recovery.id })
       : power
         ? JSON.stringify(power)
-        : undefined;
-  if (!testRequest && !recovery && !power && params !== undefined)
+        : concurrency
+          ? JSON.stringify(concurrency)
+          : undefined;
+  if (
+    !testRequest &&
+    !recovery &&
+    !power &&
+    !concurrency &&
+    params !== undefined
+  )
     throw new Error("invalid_local_control_request");
   if (process.platform === "win32")
     await (
