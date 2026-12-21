@@ -25,6 +25,7 @@ import {
 import { RotatingLog } from "../apps/daemon/src/rotating-log.ts";
 import { DeviceStore } from "../apps/daemon/src/device-store.ts";
 import { ObservationWriter } from "../apps/daemon/src/observation-writer.ts";
+import { directoryLink } from "./fixtures/platform.ts";
 import type {
   CodexHostInput,
   CodexEvidence,
@@ -385,7 +386,6 @@ test("observation streaming never treats a failed local observation write as con
 
 test("device preparation preserves identity and stable skills, and output publication rejects links", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "dock-device-test-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
   const config = {
     mode: "device" as const,
     nodeId: randomUUID(),
@@ -396,7 +396,10 @@ test("device preparation preserves identity and stable skills, and output public
     providers: { codex: { disabled: true }, dsh: { disabled: true } },
   };
   const host = new DeviceHost(config);
-  t.after(() => host.close());
+  t.after(async () => {
+    await host.close();
+    await rm(root, { recursive: true, force: true });
+  });
   const files = [
     {
       path: "skill/SKILL.md",
@@ -441,9 +444,13 @@ test("device preparation preserves identity and stable skills, and output public
     (await host.collect("run:two"))[0]?.contentBase64,
     Buffer.from("public").toString("base64"),
   );
-  const outside = join(root, "secret");
+  const outsideDirectory = join(root, "outside");
+  await mkdir(outsideDirectory);
+  const outside = join(outsideDirectory, "secret");
   await writeFile(outside, "private");
-  await symlink(outside, join(second.outputDirectory, "link"));
+  if (process.platform === "win32")
+    await directoryLink(outsideDirectory, join(second.outputDirectory, "link"));
+  else await symlink(outside, join(second.outputDirectory, "link"));
   await assert.rejects(host.collect("run:two"), /unsafe_output_path/);
   await rm(join(second.outputDirectory, "link"));
   await link(outside, join(second.outputDirectory, "hardlink"));
@@ -461,7 +468,7 @@ test("device preparation preserves identity and stable skills, and output public
   ]) {
     const backup = `${ancestor}.saved`;
     await rename(ancestor!, backup);
-    await symlink(destination!, ancestor!);
+    await directoryLink(destination!, ancestor!);
     try {
       await assert.rejects(host.collect("run:two"), /unsafe_managed_directory/);
       await assert.rejects(host.release("run:two"), /unsafe_managed_directory/);
@@ -610,7 +617,7 @@ test("preparation retries and release recover unregistered directories without a
     dirname(unsafe.outputDirectory),
     `${dirname(unsafe.outputDirectory)}.saved`,
   );
-  await symlink(outside, dirname(unsafe.outputDirectory));
+  await directoryLink(outside, dirname(unsafe.outputDirectory));
   await assert.rejects(
     host.prepare({ runId: "unsafe", sessionKey: "session", files }),
     /unsafe_managed_directory/,
@@ -813,7 +820,6 @@ test("maintenance shutdown refuses a pending admission or unknown result and res
 
 test("history expiry keeps admission identities and unknown evidence; limits produce an explicit gap", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "dock-resource-test-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
   const store = new DeviceStore(randomUUID(), root, {
     historyRetentionMs: 10,
     maxRunEvents: 2,
@@ -821,7 +827,10 @@ test("history expiry keeps admission identities and unknown evidence; limits pro
     maxPageBytes: 512,
     maxIdentities: 3,
   });
-  t.after(() => store.close());
+  t.after(async () => {
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  });
   const directories = {
     workdir: root,
     skillDirectory: root,
@@ -880,7 +889,7 @@ test("managed cleanup avoids user directories and background logs rotate while r
   const outside = join(root, "outside");
   await mkdir(outside);
   await writeFile(join(outside, "keep"), "user file");
-  await symlink(outside, join(stateDir, "sessions"));
+  await directoryLink(outside, join(stateDir, "sessions"));
   const linkBytes = (await lstat(join(stateDir, "sessions"))).size;
   assert.equal(await managedStateBytes(stateDir, 1024), linkBytes);
   await assert.rejects(

@@ -57,6 +57,63 @@ export async function writePanelControlFixture(bundle: string): Promise<void> {
         join(protocol, "dist", name.slice(0, -3) + ".js"),
       );
   }
+  if (process.platform === "win32") {
+    // Windows control endpoints apply the real pipe ACL. Keep its dependency
+    // closure inside the fixture so the installed daemon survives payload removal.
+    const drivers = join(bundle, "node_modules/@harness-dock/drivers");
+    await mkdir(drivers, { recursive: true });
+    await writeFile(
+      join(drivers, "package.json"),
+      JSON.stringify({
+        name: "@harness-dock/drivers",
+        type: "module",
+        exports: "./windows-security.js",
+      }),
+    );
+    await compile(
+      join(root, "packages/drivers/src/windows-security.ts"),
+      join(drivers, "windows-security.js"),
+    );
+    async function copyDependency(
+      name: string,
+      importer: string,
+      modules: string,
+    ): Promise<void> {
+      let directory: string | undefined;
+      let manifest:
+        { name: string; dependencies?: Record<string, string> } | undefined;
+      // Metadata lookup must also work for dependencies with import-only exports.
+      for (const search of createRequire(importer).resolve.paths(name) ?? []) {
+        const found = await readFile(join(search, name, "package.json"), "utf8")
+          .then(JSON.parse)
+          .catch(() => undefined);
+        if (found?.name === name) {
+          manifest = found;
+          directory = await realpath(join(search, name));
+          break;
+        }
+      }
+      if (!manifest || !directory)
+        throw new Error(`fixture_dependency_missing:${name}`);
+      const target = join(modules, name);
+      await cp(directory, target, {
+        recursive: true,
+        mode: constants.COPYFILE_FICLONE,
+        filter: (source) => basename(source) !== "node_modules",
+      });
+      for (const dependency of Object.keys(manifest.dependencies ?? {}))
+        await copyDependency(
+          dependency,
+          join(directory, "package.json"),
+          join(target, "node_modules"),
+        );
+    }
+    await copyDependency(
+      "execa",
+      join(root, "package.json"),
+      join(drivers, "node_modules"),
+    );
+  }
   const zod = await realpath(
     dirname(createRequire(protocolPackage).resolve("zod/package.json")),
   );

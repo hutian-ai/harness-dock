@@ -15,6 +15,7 @@ import {
   parseServerConfig,
   readServerConfig,
 } from "../apps/server/src/config.ts";
+import { privateDirectory } from "./fixtures/platform.ts";
 
 const token = () => randomBytes(32).toString("hex");
 function pairing() {
@@ -29,6 +30,8 @@ function pairing() {
 async function temporary(t: { after: (fn: () => Promise<void>) => void }) {
   await mkdir(".local", { recursive: true });
   const directory = await mkdtemp(resolve(".local/config-"));
+  await privateDirectory(directory);
+  await privateDirectory(join(directory, "state"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   return directory;
 }

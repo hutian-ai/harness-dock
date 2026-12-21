@@ -1,19 +1,17 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DeviceHost } from "../apps/daemon/src/device-host.ts";
 import { createProviderAdapters } from "../packages/drivers/src/provider-adapter.ts";
 import type { NativePermissionDecision } from "../packages/drivers/src/execution.ts";
+import { supportsDevice, versionCommand } from "./fixtures/platform.ts";
 
 test("dsh admission enforces device support, native permission choices and no replay", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "dock-dsh-device-"));
-  const executable = join(root, "dsh");
-  await writeFile(executable, '#!/bin/sh\necho "0.1.2-rc.1"\n', {
-    mode: 0o700,
-  });
+  const executable = await versionCommand(root, "dsh", "0.1.2-rc.1");
   let starts = 0;
   let answer: NativePermissionDecision = "allow";
   const decisions: NativePermissionDecision[] = [];
@@ -87,7 +85,7 @@ test("dsh admission enforces device support, native permission choices and no re
       capabilities?: { exactFinalAnswer: boolean; resultQuery: string };
     }[];
   };
-  if (process.platform !== "darwin" || process.arch !== "arm64") {
+  if (!supportsDevice) {
     const dsh = inventory.providers.find((provider) => provider.key === "dsh");
     assert.equal(dsh?.status, "not_found");
     assert.equal(dsh?.error, "dsh_unsupported_platform");

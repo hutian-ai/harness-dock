@@ -79,6 +79,16 @@ async function fixture(
   return { config, status, close, shutdowns: () => shutdowns };
 }
 
+function controlSocket(config: DeviceConfig, daemonId: string): string {
+  const key = createHash("sha256")
+    .update(`${resolve(config.stateDir)}:${daemonId}`)
+    .digest("hex")
+    .slice(0, 32);
+  return process.platform === "win32"
+    ? `\\\\.\\pipe\\harness-dock-control-${key}`
+    : join(tmpdir(), `hd-${process.getuid?.() ?? "user"}`, `${key}.sock`);
+}
+
 function snapshot(
   id: string,
   daemonId: string,
@@ -102,15 +112,7 @@ async function raw(
   method = "POST",
   path = method === "GET" ? "/status" : "/self-test",
 ) {
-  const key = createHash("sha256")
-    .update(`${resolve(config.stateDir)}:${daemonId}`)
-    .digest("hex")
-    .slice(0, 32);
-  const socketPath = join(
-    tmpdir(),
-    `hd-${process.getuid?.() ?? "user"}`,
-    `${key}.sock`,
-  );
+  const socketPath = controlSocket(config, daemonId);
   const values: Record<string, string | number | undefined> = {
     authorization: `Bearer ${config.token}`,
     "x-dock-daemon": daemonId,
@@ -409,16 +411,8 @@ test("a disconnected start response is recovered by receipt lookup without resen
   );
   const id = randomUUID(),
     body = JSON.stringify({ id });
-  const key = createHash("sha256")
-    .update(`${resolve(context.config.stateDir)}:${context.status.daemonId}`)
-    .digest("hex")
-    .slice(0, 32);
   const client = request({
-    socketPath: join(
-      tmpdir(),
-      `hd-${process.getuid?.() ?? "user"}`,
-      `${key}.sock`,
-    ),
+    socketPath: controlSocket(context.config, context.status.daemonId),
     path: "/self-test",
     method: "POST",
     headers: {
@@ -740,15 +734,7 @@ test("named self-test responses fence missing, invalid and crossed provider iden
 test("explicit Codex control remains compatible with a legacy id-only daemon", async (t) => {
   const context = await fixture(t);
   await context.close();
-  const key = createHash("sha256")
-    .update(`${resolve(context.config.stateDir)}:${context.status.daemonId}`)
-    .digest("hex")
-    .slice(0, 32);
-  const socketPath = join(
-    tmpdir(),
-    `hd-${process.getuid?.() ?? "user"}`,
-    `${key}.sock`,
-  );
+  const socketPath = controlSocket(context.config, context.status.daemonId);
   const received: object[] = [];
   const legacy = createServer((req, res) => {
     let body = "";

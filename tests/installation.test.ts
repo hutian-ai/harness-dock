@@ -7,7 +7,6 @@ import {
   readFile,
   realpath,
   rm,
-  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -28,6 +27,11 @@ import {
   verifyRelease,
 } from "../apps/daemon/src/release-manifest.ts";
 import { DeviceStore } from "../apps/daemon/src/device-store.ts";
+import {
+  assertPrivatePath,
+  directoryLink,
+  removeFixtureDirectory,
+} from "./fixtures/platform.ts";
 
 const exec = promisify(execFile);
 async function bundle(root: string, name: string, broken = false) {
@@ -89,14 +93,14 @@ test(
       install = join(root, "installed");
     t.after(async () => {
       await control(config, "stop");
-      await rm(root, { recursive: true, force: true });
+      await removeFixtureDirectory(root);
     });
     const originalConfig = await readFile(configPath),
       a = await bundle(root, "a"),
       b = await bundle(root, "b"),
       bad = await bundle(root, "bad", true);
     const parentAlias = join(root, "parent-alias");
-    await symlink(root, parentAlias);
+    await directoryLink(root, parentAlias);
     const chosenInstall = join(parentAlias, "installed");
     await manageInstallation("install", {
       config: configPath,
@@ -154,10 +158,7 @@ test(
       await readFile(join(config.stateDir, "preserved-history"), "utf8"),
       "unknown evidence and session identity",
     );
-    assert.equal(
-      (await stat(join(install, "installation.json"))).mode & 0o777,
-      0o600,
-    );
+    await assertPrivatePath(join(install, "installation.json"), 0o600);
     // A second operation cannot race the current/previous pointers.
     await writeFile(
       join(install, "operation.lock"),
@@ -194,7 +195,7 @@ test(
       install = join(root, "installed");
     t.after(async () => {
       await control(config, "stop");
-      await rm(root, { recursive: true, force: true });
+      await removeFixtureDirectory(root);
     });
     const a = await bundle(root, "a"),
       b = await bundle(root, "b");
@@ -254,7 +255,9 @@ test(
     );
     await assert.rejects(verifyRelease(b), /incompatible_release_format/);
     await writeFile(manifestPath, JSON.stringify(manifest));
-    await symlink(configPath, join(b, "external-link"));
+    if (process.platform === "win32")
+      await directoryLink(dirname(configPath), join(b, "external-link"));
+    else await symlink(configPath, join(b, "external-link"));
     await assert.rejects(verifyRelease(b), /external_symlink/);
     await rm(join(b, "external-link"));
     await control(config, "stop");
@@ -298,7 +301,7 @@ test(
       install = join(root, "installed");
     t.after(async () => {
       await control(config, "stop");
-      await rm(root, { recursive: true, force: true });
+      await removeFixtureDirectory(root);
     });
     await manageInstallation("install", {
       config: configPath,
@@ -340,6 +343,27 @@ test(
       },
     };
     const factory = () => service;
+    if (process.platform === "win32") {
+      await startInstalled(configPath, install);
+      const owner = (await control(config, "status"))!.daemonId;
+      const saved = await readFile(join(install, "installation.json"), "utf8");
+      for (const command of ["login-start", "autostart"] as const)
+        await assert.rejects(
+          manageInstallation(
+            command,
+            { config: configPath, root: install },
+            factory,
+          ),
+          /windows_autostart_not_available/,
+        );
+      assert.deepEqual(calls, []);
+      assert.equal((await control(config, "status"))!.daemonId, owner);
+      assert.equal(
+        await readFile(join(install, "installation.json"), "utf8"),
+        saved,
+      );
+      return;
+    }
     const enabled = await manageInstallation(
       "login-start",
       { config: configPath, root: install },

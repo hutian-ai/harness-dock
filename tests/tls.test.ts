@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import WebSocket from "ws";
@@ -39,8 +39,20 @@ test("TLS trust, node identity and plaintext boundaries; authenticated WSS recon
     for (const close of cleanup.reverse()) await close();
     await rm(dir, { recursive: true, force: true });
   });
+  const gitOpenSsl = join(
+    process.env.ProgramFiles ?? "C:\\Program Files",
+    "Git/usr/bin/openssl.exe",
+  );
+  const openssl =
+    process.platform === "win32" &&
+    (await access(gitOpenSsl).then(
+      () => true,
+      () => false,
+    ))
+      ? gitOpenSsl
+      : "openssl";
   execFileSync(
-    "openssl",
+    openssl,
     [
       "req",
       "-x509",

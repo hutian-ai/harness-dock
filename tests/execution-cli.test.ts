@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
   mkdir,
@@ -10,6 +10,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import WebSocket from "ws";
@@ -44,12 +45,25 @@ async function until(condition: () => boolean): Promise<void> {
 function startCli(
   cwd: string,
   args: string[],
-): { child: ChildProcessWithoutNullStreams; done: Promise<CliResult> } {
-  const child = spawn(
-    process.execPath,
-    [resolve("packages/client/dist/cli.js"), ...args],
-    { cwd, stdio: "pipe" },
-  );
+  interruptBridge = false,
+): { child: ChildProcess; done: Promise<CliResult> } {
+  const command = [
+    ...(interruptBridge
+      ? [
+          "--import",
+          pathToFileURL(resolve("tests/fixtures/interrupt.mjs")).href,
+        ]
+      : []),
+    resolve("packages/client/dist/cli.js"),
+    ...args,
+  ];
+  const child = interruptBridge
+    ? spawn(process.execPath, command, {
+        cwd,
+        stdio: ["pipe", "pipe", "pipe", "ipc"],
+      })
+    : spawn(process.execPath, command, { cwd, stdio: "pipe" });
+  assert.ok(child.stdin && child.stdout && child.stderr);
   child.stdin.end(); // A pipe deliberately cannot answer interactive native approval requests.
   let stdout = "",
     stderr = "";
@@ -557,16 +571,21 @@ test(
     const f = await fixture(t, { hold: true });
     const receipt = join(f.root, "interrupted.json");
     f.expectReceipt(receipt);
-    const running = startCli(f.root, [
-      "run",
-      f.clientFile,
-      "--prompt",
-      "Synthetic interrupted task",
-      "--receipt",
-      receipt,
-    ]);
+    const running = startCli(
+      f.root,
+      [
+        "run",
+        f.clientFile,
+        "--prompt",
+        "Synthetic interrupted task",
+        "--receipt",
+        receipt,
+      ],
+      process.platform === "win32",
+    );
     await until(() => f.executions.length === 1);
-    assert.equal(running.child.kill("SIGINT"), true);
+    if (process.platform === "win32") running.child.send("test:SIGINT");
+    else assert.equal(running.child.kill("SIGINT"), true);
     const output = await running.done;
     assert.equal(output.code, 130, output.stderr);
     assert.equal(output.signal, null);

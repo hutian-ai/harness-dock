@@ -157,7 +157,7 @@ test("a recovered unknown run is observable and cannot be dispatched a second ti
 
 test(
   "embedded owner reuses one backend, fences each turn and releases it on failure or close",
-  { timeout: 15000 },
+  { timeout: process.platform === "win32" ? 45_000 : 15_000 },
   async () => {
     const root = await mkdtemp(join(tmpdir(), "dock-warm-"));
     const fixture = join(root, "agent.mjs");

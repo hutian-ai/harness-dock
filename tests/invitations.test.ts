@@ -92,7 +92,7 @@ test("invitation links preview locally, bind the server, expire, and never conta
   );
 });
 
-test("HTTP claim delivers only the assigned device, is one-use under concurrency and survives restart", async (t) => {
+test("HTTP claim respects server storage support, assigned identity, one-use concurrency and restart", async (t) => {
   const root = await directory();
   t.after(() => rm(root, { recursive: true, force: true }));
   const settings = config(),
@@ -131,14 +131,23 @@ test("HTTP claim delivers only the assigned device, is one-use under concurrency
     body: JSON.stringify({ invitation: preview.code }),
   });
   assert.equal(response.status, 403);
+  if (process.platform === "win32") {
+    // The server is a POSIX deployment. Its credential store must fail closed
+    // when POSIX ownership and directory fsync are unavailable.
+    await assert.rejects(
+      claimInvitation(link.url),
+      /invitation_claim_unconfirmed/,
+    );
+    assert.deepEqual(await readdir(stateDir), []);
+    return;
+  }
   const pairing = await claimInvitation(link.url);
   assert.deepEqual(pairing, {
     nodeId: live.nodes[0]!.nodeId,
     token: live.nodes[0]!.token,
     endpoint: server.deviceEndpoint,
   });
-  if (process.platform !== "win32")
-    assert.equal((await stat(stateDir)).mode & 0o777, 0o700);
+  assert.equal((await stat(stateDir)).mode & 0o777, 0o700);
   await assert.rejects(claimInvitation(link.url), /invitation_unavailable/);
   const next = createDeviceInvitation(live),
     code = parseInvitationLink(next.url).code;
@@ -164,6 +173,55 @@ test("HTTP claim delivers only the assigned device, is one-use under concurrency
     ),
   );
   assert.ok(content.every((value) => !value.includes(live.nodes[0]!.token)));
+});
+
+test("device invitation client claims a pairing over HTTP on every device platform", async (t) => {
+  const settings = config();
+  let expectedPath = "",
+    responseBody = "",
+    used = false;
+  const received: { method?: string; path?: string; body: string }[] = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => {
+      body += chunk;
+    });
+    req.on("end", () => {
+      received.push({ method: req.method, path: req.url, body });
+      if (req.method !== "POST" || req.url !== expectedPath) {
+        res.writeHead(400).end();
+      } else if (used) {
+        res.writeHead(410).end();
+      } else {
+        used = true;
+        res.setHeader("content-type", "application/json");
+        res.end(responseBody);
+      }
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => new Promise<void>((done) => server.close(() => done())));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const live = { ...settings, clientPort: address.port, devicePort: 48518 };
+  const link = createDeviceInvitation(live),
+    preview = parseInvitationLink(link.url);
+  expectedPath = new URL(preview.redeemUrl).pathname;
+  const pairing = {
+    nodeId: live.nodes[0]!.nodeId,
+    token: live.nodes[0]!.token,
+    endpoint: preview.envelope.endpoint,
+  };
+  responseBody = JSON.stringify(pairing);
+  assert.deepEqual(await claimInvitation(link.url), pairing);
+  assert.deepEqual(received, [
+    {
+      method: "POST",
+      path: expectedPath,
+      body: JSON.stringify({ invitation: preview.code }),
+    },
+  ]);
+  await assert.rejects(claimInvitation(link.url), /invitation_unavailable/);
 });
 
 test("tampering, expired claims and rotated device tokens cannot release credentials", async (t) => {

@@ -1,7 +1,6 @@
 import { codexControl } from "../packages/drivers/src/codex-control.ts";
 import assert from "node:assert/strict";
 import {
-  chmod,
   mkdir,
   mkdtemp,
   readFile,
@@ -16,6 +15,7 @@ import { afterEach, test } from "node:test";
 import { prepareCodexEnvironment } from "../packages/drivers/src/codex-host.ts";
 import { discoverProviders } from "../packages/drivers/src/discovery.ts";
 import { codexAdapterEnvironment } from "../packages/drivers/src/codex-policy.ts";
+import { versionCommand } from "./fixtures/platform.ts";
 
 const temporaryPaths: string[] = [];
 
@@ -156,12 +156,15 @@ test("dock state cannot be placed inside the native Codex home", async () => {
 test("Codex discovery honors the local installation and never substitutes a bundled version", async () => {
   const directory = await mkdtemp(join(tmpdir(), "dock-native-discovery-"));
   temporaryPaths.push(directory);
-  const executable = join(directory, "codex");
-  await writeFile(executable, '#!/bin/sh\nprintf "codex-cli native-test\\n"\n');
-  await chmod(executable, 0o700);
+  const executable = await versionCommand(
+    directory,
+    "codex",
+    "native-test",
+    "codex-cli",
+  );
   const options = {
     homeDirectory: directory,
-    environment: { PATH: directory },
+    environment: { PATH: directory, SYSTEMROOT: process.env.SYSTEMROOT },
     overrides: { dsh: { disabled: true } },
   };
   const providers = await discoverProviders(options);
@@ -184,80 +187,105 @@ test("Codex discovery honors the local installation and never substitutes a bund
   assert.equal(missing?.executable, null);
 });
 
-test("native desktop host validates its local socket and keeps task identities out of the environment", async () => {
-  const { createServer } = await import("node:net");
-  const { createCodexRuntime } =
-    await import("../packages/drivers/src/codex.ts");
-  const directory = await mkdtemp(join(tmpdir(), "dock-desktop-host-"));
+test("native desktop host rejects a regular file instead of a local socket", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "dock-invalid-desktop-host-"));
   temporaryPaths.push(directory);
-  const home = join(directory, "home");
-  await mkdir(home);
-  const pipePath = join(directory, "host.sock");
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(pipePath, resolve));
-  const environment = {
-    cwd: directory,
-    codexHome: home,
-    stateDir: join(directory, "state"),
-    desktopHost: { pipePath, nodePath: process.execPath },
-  };
-  const previous = {
-    CODEX_THREAD_ID: process.env.CODEX_THREAD_ID,
-    CODEX_INTERACTION_CLIENT_ID: process.env.CODEX_INTERACTION_CLIENT_ID,
-  };
-  process.env.CODEX_THREAD_ID = "another-chat";
-  process.env.CODEX_INTERACTION_CLIENT_ID = "another-client";
-  try {
-    await prepareCodexEnvironment(environment);
-    const fixture = join(directory, "agent.mjs");
-    await writeFile(
-      fixture,
-      `import{createInterface}from'node:readline';for await(const line of createInterface({input:process.stdin})){const q=JSON.parse(line);if(q.id===undefined)continue;const result=q.method==='initialize'?{protocolVersion:1,agentCapabilities:{},authMethods:[]}:{pipe:process.env.CODEX_APP_TOOLS_PIPE_PATH,node:process.env.CODEX_MCP_NODE_PATH,args:JSON.parse(process.env.CODEX_ACP_APP_SERVER_ARGS),threadId:process.env.CODEX_THREAD_ID??null,interactionClient:process.env.CODEX_INTERACTION_CLIENT_ID??null};process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:q.id,result})+'\\n');}`,
-    );
-    const runtime = createCodexRuntime(environment, [
-      process.execPath,
-      fixture,
-    ]);
+  const pipePath = join(directory, "not-a-socket");
+  await writeFile(pipePath, "synthetic");
+  await assert.rejects(
+    prepareCodexEnvironment({
+      cwd: directory,
+      codexHome: directory,
+      stateDir: join(directory, "..", "separate-state"),
+      desktopHost: { pipePath, nodePath: process.execPath },
+    }),
+    /codex_desktop_host_pipe_unavailable/,
+  );
+});
+
+test(
+  "native desktop host validates its local socket and keeps task identities out of the environment",
+  {
+    skip:
+      process.platform === "win32"
+        ? "Native desktop MCP host uses Unix-domain sockets"
+        : false,
+  },
+  async () => {
+    const { createServer } = await import("node:net");
+    const { createCodexRuntime } =
+      await import("../packages/drivers/src/codex.ts");
+    const directory = await mkdtemp(join(tmpdir(), "dock-desktop-host-"));
+    temporaryPaths.push(directory);
+    const home = join(directory, "home");
+    await mkdir(home);
+    const pipePath = join(directory, "host.sock");
+    const server = createServer();
+    await new Promise<void>((resolve) => server.listen(pipePath, resolve));
+    const environment = {
+      cwd: directory,
+      codexHome: home,
+      stateDir: join(directory, "state"),
+      desktopHost: { pipePath, nodePath: process.execPath },
+    };
+    const previous = {
+      CODEX_THREAD_ID: process.env.CODEX_THREAD_ID,
+      CODEX_INTERACTION_CLIENT_ID: process.env.CODEX_INTERACTION_CLIENT_ID,
+    };
+    process.env.CODEX_THREAD_ID = "another-chat";
+    process.env.CODEX_INTERACTION_CLIENT_ID = "another-client";
     try {
-      assert.deepEqual(
-        await codexControl(runtime, {
-          command: { operation: "inspect" },
-          signal: AbortSignal.timeout(5000),
+      await prepareCodexEnvironment(environment);
+      const fixture = join(directory, "agent.mjs");
+      await writeFile(
+        fixture,
+        `import{createInterface}from'node:readline';for await(const line of createInterface({input:process.stdin})){const q=JSON.parse(line);if(q.id===undefined)continue;const result=q.method==='initialize'?{protocolVersion:1,agentCapabilities:{},authMethods:[]}:{pipe:process.env.CODEX_APP_TOOLS_PIPE_PATH,node:process.env.CODEX_MCP_NODE_PATH,args:JSON.parse(process.env.CODEX_ACP_APP_SERVER_ARGS),threadId:process.env.CODEX_THREAD_ID??null,interactionClient:process.env.CODEX_INTERACTION_CLIENT_ID??null};process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:q.id,result})+'\\n');}`,
+      );
+      const runtime = createCodexRuntime(environment, [
+        process.execPath,
+        fixture,
+      ]);
+      try {
+        assert.deepEqual(
+          await codexControl(runtime, {
+            command: { operation: "inspect" },
+            signal: AbortSignal.timeout(5000),
+          }),
+          {
+            pipe: pipePath,
+            node: process.execPath,
+            args:
+              process.platform === "darwin"
+                ? [
+                    "-c",
+                    "plugins.codex-app-tools@openai-bundled.mcp_servers.codex_app.enabled=true",
+                    "-c",
+                    "plugins.code-review@openai-bundled.mcp_servers.code-review.enabled=true",
+                  ]
+                : [],
+            threadId: null,
+            interactionClient: null,
+          },
+        );
+      } finally {
+        await runtime.shutdown();
+      }
+      await assert.rejects(
+        prepareCodexEnvironment({
+          ...environment,
+          desktopHost: { pipePath: fixture, nodePath: process.execPath },
         }),
-        {
-          pipe: pipePath,
-          node: process.execPath,
-          args:
-            process.platform === "darwin"
-              ? [
-                  "-c",
-                  "plugins.codex-app-tools@openai-bundled.mcp_servers.codex_app.enabled=true",
-                  "-c",
-                  "plugins.code-review@openai-bundled.mcp_servers.code-review.enabled=true",
-                ]
-              : [],
-          threadId: null,
-          interactionClient: null,
-        },
+        /codex_desktop_host_pipe_unavailable/,
       );
     } finally {
-      await runtime.shutdown();
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-    await assert.rejects(
-      prepareCodexEnvironment({
-        ...environment,
-        desktopHost: { pipePath: fixture, nodePath: process.execPath },
-      }),
-      /codex_desktop_host_pipe_unavailable/,
-    );
-  } finally {
-    for (const [key, value] of Object.entries(previous)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-});
+  },
+);
 
 test("desktop discovery extracts only the application endpoint and home, rejecting ambiguous or unrelated pipes", async () => {
   const { codexHostFields, parseCodexProcesses } =

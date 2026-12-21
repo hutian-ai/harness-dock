@@ -34,6 +34,17 @@ import { writeReleaseManifest } from "../apps/daemon/src/release-manifest.ts";
 import { setupDevice } from "../apps/daemon/src/setup.ts";
 import { retireLegacyAutostart } from "../apps/daemon/src/legacy-autostart.ts";
 import { writePanelControlFixture } from "./fixtures/panel-control.ts";
+import {
+  assertPrivatePath,
+  directoryLink,
+  fixturePermissions,
+  removeFixtureDirectory,
+  shareFixtureFile,
+  supportsDevice,
+  versionCommand,
+} from "./fixtures/platform.ts";
+
+const runtimeName = process.platform === "win32" ? "node.exe" : "node";
 
 async function directory() {
   await mkdir(".local", { recursive: true });
@@ -74,7 +85,13 @@ async function releasePanelFixture(
   const installation = join(root, "device/installation"),
     current = {
       id: installed.id,
-      runtime: join(installation, "releases", installed.id, "runtime/node"),
+      runtime: join(
+        installation,
+        "releases",
+        installed.id,
+        "runtime",
+        runtimeName,
+      ),
     };
   await mkdir(join(installation, "releases", current.id), {
     recursive: true,
@@ -214,8 +231,11 @@ test("optional release metadata refuses unsafe or oversized manifests without hi
     "incompatible",
   ] as const) {
     await rm(path, { force: true });
-    if (kind === "symlink")
-      await symlink(join(installed.root, "dock-release.json"), path);
+    if (kind === "symlink") {
+      if (process.platform === "win32")
+        await directoryLink(installed.root, path);
+      else await symlink(join(installed.root, "dock-release.json"), path);
+    }
     if (kind === "oversized") {
       await writeFile(path, "{}");
       await truncate(path, 8 * 1024 * 1024 + 1);
@@ -271,6 +291,7 @@ test("panel imports bounded pairing without modifying the source, and projects n
     endpoint: "wss://dock.example.com/",
   };
   await writeFile(file, JSON.stringify(pairing), { mode: 0o644 });
+  const originalPermissions = await fixturePermissions(file);
   const preview = await runPanelOperation(
     { operation: "pairing", config, pairing: file },
     root,
@@ -283,7 +304,7 @@ test("panel imports bounded pairing without modifying the source, and projects n
       .digest("hex"),
   });
   assert.ok(!JSON.stringify(preview).includes(pairing.token));
-  assert.equal((await stat(file)).mode & 0o777, 0o644);
+  assert.equal(await fixturePermissions(file), originalPermissions);
   for (const data of [
     { ...pairing, token: "short" },
     { ...pairing, endpoint: "ws://dock.example.com/" },
@@ -394,10 +415,12 @@ test("panel adopts existing identity read-only and does not confuse a stale owne
     /setup_identity_conflict/,
   );
   assert.deepEqual(await readFile(paths.configPath), original);
-  await chmod(paths.configPath, 0o644);
+  await shareFixtureFile(paths.configPath);
   await assert.rejects(
     panelStatus(paths.configPath),
-    /invalid_config_file_permissions/,
+    process.platform === "win32"
+      ? /windows_private_path_unavailable/
+      : /invalid_config_file_permissions/,
   );
 });
 
@@ -445,8 +468,12 @@ test("panel projects discovered installations and test capabilities without conf
     cwd: root,
     endpoint: "wss://dock.example.com/",
   });
-  const executable = join(root, "synthetic-harness");
-  await writeFile(executable, "#!/bin/sh\necho 0.1.2\n", { mode: 0o700 });
+  const executable = await versionCommand(
+    root,
+    "synthetic-harness",
+    "0.1.2",
+    "",
+  );
   const config = {
     ...(await readConfig(paths.configPath)),
     providers: {
@@ -489,8 +516,7 @@ test("panel projects discovered installations and test capabilities without conf
     undefined,
     "legacy Codex status cannot project a dsh pass",
   );
-  const dshSupported =
-    process.platform === "darwin" && process.arch === "arm64";
+  const dshSupported = supportsDevice;
   assert.deepEqual(
     state.providers.map((provider) => [
       provider.key,
@@ -533,14 +559,16 @@ test(
       bundle = join(root, "app-daemon"),
       home = join(root, "device"),
       configPath = join(home, "config.json");
+    let legacyConfig: Awaited<ReturnType<typeof readConfig>> | undefined =
+      undefined;
     await mkdir(join(bundle, "dist"), { recursive: true });
     await mkdir(join(bundle, "runtime"));
     await copyFile(
       process.execPath,
-      join(bundle, "runtime/node"),
+      join(bundle, "runtime", runtimeName),
       constants.COPYFILE_FICLONE,
     );
-    await chmod(join(bundle, "runtime/node"), 0o755);
+    await chmod(join(bundle, "runtime", runtimeName), 0o755);
     await writeFile(
       join(bundle, "package.json"),
       JSON.stringify({
@@ -587,9 +615,10 @@ else if(process.argv[2]==='run') {
     );
     t.after(async () => {
       try {
+        if (legacyConfig) await control(legacyConfig, "stop");
         await control(await readConfig(configPath), "stop");
       } finally {
-        await rm(root, { recursive: true, force: true });
+        await removeFixtureDirectory(root);
       }
     });
     const preview = (await runPanelOperation(
@@ -619,7 +648,8 @@ else if(process.argv[2]==='run') {
         home,
         "installation/releases",
         installation.current.id,
-        "runtime/node",
+        "runtime",
+        runtimeName,
       ),
     );
     const release = join(
@@ -639,7 +669,7 @@ else if(process.argv[2]==='run') {
     });
     const config = await readConfig(configPath),
       before = await readFile(configPath);
-    assert.equal((await stat(configPath)).mode & 0o777, 0o600);
+    await assertPrivatePath(configPath, 0o600);
     for (const reason of ["device_busy", "unresolved_execution"]) {
       await writeFile(join(config.stateDir, "busy"), reason);
       await assert.rejects(
@@ -654,15 +684,12 @@ else if(process.argv[2]==='run') {
       home: join(root, "legacy-device"),
       cwd: root,
     });
-    const legacyConfig = await readConfig(legacyFiles.configPath),
-      legacyBytes = await readFile(legacyFiles.configPath);
+    legacyConfig = await readConfig(legacyFiles.configPath);
+    const legacyBytes = await readFile(legacyFiles.configPath);
     await writeFile(
       join(legacyConfig.stateDir, "preserved-history"),
       "original execution evidence",
     );
-    t.after(async () => {
-      await control(legacyConfig, "stop");
-    });
     const migrated = (await runPanelOperation(
       { operation: "install", config: legacyFiles.configPath },
       bundle,

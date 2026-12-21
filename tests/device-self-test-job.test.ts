@@ -6,7 +6,6 @@ import {
   mkdtemp,
   readFile,
   rm,
-  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -19,10 +18,17 @@ import {
   type SelfTestProvider,
   type SelfTestSnapshot,
 } from "../apps/daemon/src/device-self-test.ts";
+import {
+  assertPrivatePath,
+  directoryLink,
+  privateDirectory,
+} from "./fixtures/platform.ts";
 
 async function directory() {
   await mkdir(".local", { recursive: true });
-  return mkdtemp(resolve(".local/self-test-job-"));
+  const path = await mkdtemp(resolve(".local/self-test-job-"));
+  await privateDirectory(path);
+  return path;
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -58,8 +64,8 @@ test("self-test receipt is durable before dispatch and duplicate/lost receipts n
   assert.equal(job.running, true);
   assert.deepEqual(job.start(id), started);
   assert.throws(() => job.start(randomUUID()), /device_busy/);
-  assert.equal((await stat(join(root, "self-test.json"))).mode & 0o777, 0o600);
-  assert.equal((await stat(root)).mode & 0o777, 0o700);
+  await assertPrivatePath(join(root, "self-test.json"), 0o600);
+  await assertPrivatePath(root, 0o700);
   await entered.promise;
   assert.equal(calls, 1);
   assert.equal(job.status?.phase, "executing");
@@ -356,6 +362,8 @@ test("unsafe, oversized and malformed stored receipts refuse new starts before n
     "inconsistent_time",
   ];
   for (const kind of cases) {
+    // chmod does not change NTFS ACLs; Windows privacy is checked above and by the ACL suite.
+    if (kind === "broad_permissions" && process.platform === "win32") continue;
     const dir = join(root, kind);
     await mkdir(dir, { mode: 0o700 });
     const path = join(dir, "self-test.json"),
@@ -372,7 +380,8 @@ test("unsafe, oversized and malformed stored receipts refuse new starts before n
     if (kind === "symlink") {
       const target = join(root, "outside.json");
       await writeFile(target, "{}", { mode: 0o600 });
-      await symlink(target, path);
+      if (process.platform === "win32") await directoryLink(root, path);
+      else await symlink(target, path);
     } else {
       const value =
         kind === "oversized"

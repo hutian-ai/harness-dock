@@ -12,6 +12,7 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { discoverProviders } from "../packages/drivers/src/discovery.ts";
 import { discoverDshInstallation } from "../packages/drivers/src/dsh-environment.ts";
+import { supportsDevice } from "./fixtures/platform.ts";
 
 const supported = process.platform === "darwin" && process.arch === "arm64";
 async function temporary(t: { after(fn: () => Promise<void>): void }) {
@@ -155,7 +156,7 @@ test("dsh discovery preserves disablement and rejects unsupported device platfor
   assert.equal(disabled.status, "disabled");
   assert.equal(disabled.version, null);
   assert.deepEqual(disabled.candidates, []);
-  if (!supported) {
+  if (!supportsDevice) {
     const found = await discoverDshInstallation({
       ...options,
       override: { executable: "/missing/dsh" },

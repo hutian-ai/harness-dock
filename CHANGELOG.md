@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Windows 完整测试
+
+- 通用测试采用 Windows 命名管道、NTFS 权限和目录联接，使用原生 CMD 版本探针；后台和 SQLite 完全关闭后再清理夹具。Windows CI 改为运行完整检查和源码冒烟，继续验证不支持的 Unix socket、服务器存储和登录自启边界。
+
 ## Unreleased — 安全依赖修复
 
 - `cross-spawn` 升至 7.1.1，修复 Windows 命令与参数注入；`ws` 升至 8.23.0，修复自动 Pong 响应造成的内存耗尽。统一直接依赖并覆盖 ACP 等组件的间接依赖，锁文件不再包含受影响版本。

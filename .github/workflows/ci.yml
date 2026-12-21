@@ -87,9 +87,11 @@ jobs:
           package-manager-cache: false
       - run: npm install --global pnpm@12.15.0
       - run: pnpm install --frozen-lockfile
-      - name: Verify ACLs, named pipes, background lifecycle and SDK connection
-        timeout-minutes: 8
-        run: pnpm check:windows
+      - name: Build, type-check and run the complete Windows regression suite
+        timeout-minutes: 20
+        run: pnpm check
+      - name: Smoke the Windows source CLIs and SDK without a native Provider
+        run: pnpm smoke:source
       - name: Use the stable Windows Rust toolchain
         run: rustup update stable --no-self-update
       - name: Build and test the native Windows client

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { test } from "node:test";
 import { Dock } from "../packages/client/src/dock.ts";
@@ -9,10 +9,12 @@ import {
   type ExecutionPeer,
 } from "../packages/client/src/execution-command.ts";
 import type { ServerClient } from "../packages/client/src/server-client.ts";
+import { assertPrivatePath, privateDirectory } from "./fixtures/platform.ts";
 
 async function fixture() {
   await mkdir(".local/tests", { recursive: true });
   const root = await mkdtemp(resolve(".local/tests/dock-"));
+  await privateDirectory(root);
   const receipt = join(root, "task.json"),
     clientId = randomUUID(),
     nodeId = randomUUID(),
@@ -102,7 +104,7 @@ test("simple SDK saves a private receipt before dispatch, denies approvals and n
     });
     assert.equal(result.result.state, "completed");
     assert.deepEqual(f.calls, ["inventory", "prepare", "execute"]);
-    assert.equal((await stat(f.receipt)).mode & 0o777, 0o600);
+    await assertPrivatePath(f.receipt, 0o600);
     await assert.rejects(
       f.dock.run({ prompt: "synthetic", receipt: f.receipt }),
       /EEXIST/,
