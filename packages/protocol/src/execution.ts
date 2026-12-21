@@ -186,6 +186,9 @@ export interface DeviceExecutionSnapshot {
   runId: string;
   provider: string;
   state: DeviceExecutionState;
+  /** Device admission and observed completion, both in Unix milliseconds.
+   * Absent when only a later reconciliation established the outcome. */
+  timing?: { startedAt: number; finishedAt: number };
   result?: DeviceExecutionResult;
   detailsExpired: boolean;
   historyTruncated: boolean;

@@ -967,10 +967,21 @@ export class DeviceHost {
       value.state === "running" && !this.#active.has(runId)
         ? "unknown"
         : value.state;
+    // DeviceStore stamps both fields in one save when a running execution
+    // ends. Reconciliation updates finishedAt but not lastObservedAt.
+    const { createdAt, finishedAt, lastObservedAt } = value;
+    const timed =
+      state !== "running" &&
+      state !== "unknown" &&
+      createdAt !== undefined &&
+      finishedAt !== undefined &&
+      finishedAt === lastObservedAt &&
+      finishedAt >= createdAt;
     return {
       runId: value.runId,
       provider: value.provider,
       state,
+      ...(timed ? { timing: { startedAt: createdAt, finishedAt } } : {}),
       result: value.result,
       detailsExpired: value.detailsExpired ?? false,
       historyTruncated: value.historyTruncated ?? false,
