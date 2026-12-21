@@ -13,6 +13,15 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+fn harness(key: &str) -> String {
+    match key {
+        "codex" => "Codex".into(),
+        "dsh" => "DeepSeek Harness".into(),
+        "zcode" => "ZCode".into(),
+        _ => key.into(),
+    }
+}
+
 // Keep failed attempts separate from the last valid snapshot used by the tray.
 #[derive(Default)]
 enum RefreshRetry {
@@ -1102,14 +1111,7 @@ impl Panel {
         let fence = self.fence();
         self.interaction_pending = true;
         let action_label = match op {
-            "test" => format!(
-                "测试 {}",
-                if self.provider == "dsh" {
-                    "DeepSeek Harness"
-                } else {
-                    "Codex"
-                }
-            ),
+            "test" => format!("测试 {}", harness(&self.provider)),
             "stop" => "停止服务".into(),
             "start" => "恢复服务并核对结果".into(),
             "install" => "启用连接管理".into(),

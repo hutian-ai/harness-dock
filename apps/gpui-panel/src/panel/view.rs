@@ -59,16 +59,26 @@ pub(super) fn brand_image() -> impl IntoElement {
 /// UI branding is independent of the native adapter key.
 pub(super) fn provider_name(provider: &Value) -> String {
     match provider["key"].as_str() {
-        Some("dsh") => "DeepSeek Harness".into(),
+        Some(key @ ("dsh" | "zcode")) => harness(key),
         _ => text(provider, "displayName"),
     }
 }
 
 /// Transparent marks only. Adding a Harness changes the asset map, not tile styling.
-const PROVIDER_LOGOS: &[(&str, &[u8])] = &[
-    ("codex", include_bytes!("../../Resources/codex.svg")),
-    ("dsh", include_bytes!("../../Resources/dsh.svg")),
-];
+fn provider_artwork(key: &str) -> Option<(&'static [u8], &'static [u8])> {
+    let mark: &[u8] = match key {
+        "codex" => include_bytes!("../../Resources/codex.svg"),
+        "dsh" => include_bytes!("../../Resources/dsh.svg"),
+        "zcode" => {
+            return Some((
+                include_bytes!("../../Resources/zcode.svg"),
+                include_bytes!("../../Resources/zcode-dark.svg"),
+            ));
+        }
+        _ => return None,
+    };
+    Some((mark, mark))
+}
 
 struct ProviderArtwork;
 
@@ -91,8 +101,9 @@ impl Asset for ProviderArtwork {
 }
 
 pub(super) fn provider_mark(key: &str, size: f32) -> AnyElement {
-    match PROVIDER_LOGOS.iter().find(|(name, _)| *name == key) {
-        Some(&(_, data)) => img(move |window: &mut Window, cx: &mut App| {
+    match provider_artwork(key) {
+        Some((light, dark)) => img(move |window: &mut Window, cx: &mut App| {
+            let data = if cx.theme().is_dark() { dark } else { light };
             // Rasterize the full-color SVG at its displayed pixel size.
             let edge = DevicePixels((size * window.scale_factor()).round() as i32);
             window.use_asset::<ProviderArtwork>(&(data, edge), cx)
@@ -428,11 +439,10 @@ impl Panel {
                         .on_click(cx.listener(|this, _, _, cx| this.navigate(Page::Home, cx))),
                 )
                 .child(match &self.page {
-                    Page::Connect => "设备接入",
-                    Page::Usage => "用量明细",
-                    Page::Execution(_) => "执行详情",
-                    Page::Provider(key) if key == "codex" => "Codex",
-                    Page::Provider(_) => "DeepSeek Harness",
+                    Page::Connect => "设备接入".to_owned(),
+                    Page::Usage => "用量明细".to_owned(),
+                    Page::Execution(_) => "执行详情".to_owned(),
+                    Page::Provider(key) => harness(key),
                     _ => unreachable!(),
                 }),
         };

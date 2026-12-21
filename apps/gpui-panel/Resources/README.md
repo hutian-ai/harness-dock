@@ -6,7 +6,8 @@ The compact tray uses the same `provider_mark` artwork without a surrounding til
 
 - `codex.svg`: colored Codex mark from [Lobe Icons](https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/codex-color.svg), retrieved 2026-11-05. The white app tile is omitted and the viewBox is cropped to the original gradient mark. Paths and gradient colors are retained. Brand owner: OpenAI.
 - `dsh.svg`: blue DeepSeek mark from [Lobe Icons](https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/deepseek-color.svg), retrieved 2026-11-05. Brand owner: DeepSeek.
+- `zcode.svg` and `zcode-dark.svg` use the three strokes of the ZCode desktop mark, redrawn on a transparent canvas in black for light themes and white for dark themes.
 
-The panel rasterizes both SVGs at the displayed device-pixel size and caches the full-color result for that size. Lobe Icons is MIT licensed; see `LobeIcons-LICENSE.txt`. Do not render brand artwork through monochrome icon masks or override its fill with the UI text color.
+The panel rasterizes each SVG at the displayed device-pixel size and caches the full-color result for that size. Lobe Icons is MIT licensed. See `LobeIcons-LICENSE.txt` for the Codex and DeepSeek artwork. Do not render brand artwork through monochrome icon masks or override its fill with the UI text color.
 
 These marks identify the connected native products; they do not imply endorsement. Brand rights remain with their owners. All assets are embedded at build time; display requires no network or installation access.

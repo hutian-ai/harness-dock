@@ -8,13 +8,6 @@ use gpui_kit::component::{
 fn rows(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
 }
-fn harness(key: &str) -> String {
-    match key {
-        "codex" => "Codex".into(),
-        "dsh" => "DeepSeek Harness".into(),
-        _ => key.into(),
-    }
-}
 fn short_id(id: &str) -> String {
     if id.chars().count() <= 16 {
         format!("#{id}")

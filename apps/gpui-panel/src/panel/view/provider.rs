@@ -52,13 +52,7 @@ impl Panel {
         let installed = provider["status"] == "installed";
         let name = provider_name(&provider);
         let name = if name.is_empty() {
-            match key {
-                "codex" => "Codex",
-                "dsh" => "DeepSeek Harness",
-                "zcode" => "ZCode",
-                _ => "Harness",
-            }
-            .to_owned()
+            harness(key)
         } else {
             name
         };
