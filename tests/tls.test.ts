@@ -34,7 +34,11 @@ test("TLS trust, node identity and plaintext boundaries; authenticated WSS recon
   assertEndpoint("wss://example.com/");
   await mkdir(".local", { recursive: true });
   const dir = await mkdtemp(resolve(".local/tls-test-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cleanup: (() => void | Promise<void>)[] = [];
+  t.after(async () => {
+    for (const close of cleanup.reverse()) await close();
+    await rm(dir, { recursive: true, force: true });
+  });
   execFileSync(
     "openssl",
     [
@@ -65,7 +69,7 @@ test("TLS trust, node identity and plaintext boundaries; authenticated WSS recon
     tls: { cert, key: await readFile(join(dir, "key.pem"), "utf8") },
   });
   await server.ready;
-  t.after(() => server.close());
+  cleanup.push(() => server.close());
   await assert.rejects(queryServerHealth(server.clientEndpoint));
   assert.equal(
     (await queryServerHealth(server.clientEndpoint, cert)).status,
@@ -77,7 +81,7 @@ test("TLS trust, node identity and plaintext boundaries; authenticated WSS recon
     tls: { cert, key: await readFile(join(dir, "key.pem"), "utf8") },
   });
   await client.ready;
-  t.after(() => client.close());
+  cleanup.push(() => client.close());
   async function rejected(
     headers: Record<string, string>,
     ca?: string,
@@ -115,7 +119,7 @@ test("TLS trust, node identity and plaintext boundaries; authenticated WSS recon
   };
   const host = new DeviceHost(config);
   const connection = new DeviceConnection(host, config, cert);
-  t.after(async () => {
+  cleanup.push(async () => {
     connection.stop();
     await host.close();
   });

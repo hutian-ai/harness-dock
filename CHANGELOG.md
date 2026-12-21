@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 安全依赖修复
+
+- `cross-spawn` 升至 7.1.1，修复 Windows 命令与参数注入；`ws` 升至 8.23.0，修复自动 Pong 响应造成的内存耗尽。统一直接依赖并覆盖 ACP 等组件的间接依赖，锁文件不再包含受影响版本。
+
 ## Unreleased — Codex ACP 2.16.1（2026-12-21）
 
 - 从 2.3.0 升级至 [2.16.1](https://github.com/agentclientprotocol/codex-acp/releases/tag/v2.16.1)。复用上游文本补全、Skills 目录注册和 MCP 状态分页，保留精确消息完成、指定 turn 查询和补充消息等 Dock 所需能力。补丁从 14 处缩至 12 处。

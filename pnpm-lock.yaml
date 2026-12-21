@@ -164,6 +164,8 @@ settings:
   injectWorkspacePackages: true
 
 overrides:
+  cross-spawn: 7.1.1
+  ws: 8.23.0
   '@agentclientprotocol/codex-acp@2.16.1>@openai/codex': '-'
   zcode-acp-server@0.88.0>zcode-acp-martty: '-'
 
@@ -210,8 +212,8 @@ importers:
         specifier: 6.0.3
         version: 6.0.3
       ws:
-        specifier: 8.22.0
-        version: 8.22.0
+        specifier: 8.23.0
+        version: 8.23.0
 
   apps/daemon:
     dependencies:
@@ -228,8 +230,8 @@ importers:
         specifier: 1.8.1
         version: 1.8.1
       ws:
-        specifier: 8.22.0
-        version: 8.22.0
+        specifier: 8.23.0
+        version: 8.23.0
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -248,8 +250,8 @@ importers:
         specifier: 1.8.1
         version: 1.8.1
       ws:
-        specifier: 8.22.0
-        version: 8.22.0
+        specifier: 8.23.0
+        version: 8.23.0
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -266,8 +268,8 @@ importers:
         specifier: 1.8.1
         version: 1.8.1
       ws:
-        specifier: 8.22.0
-        version: 8.22.0
+        specifier: 8.23.0
+        version: 8.23.0
 
   packages/drivers:
     dependencies:
@@ -850,8 +852,8 @@ packages:
   core-util-is@1.0.3:
     resolution: {integrity: sha512-ZQBvi1DcpJ4GDqanjucZ2Hj3wEO5pZDS89BWbkcrvdxksJorwUDDZamX9ldFkp9aw2lmBDLgkObEA4DWNJ9FYQ==}
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.1:
+    resolution: {integrity: sha512-5C1f5EJPk6MZcJQRmWrfv8T5Vo+9H/OIZTOJdrTAZlmQDeMdmZxMQD6IHJMkvmF253SajbDvJ8UHJy3xjj9tyA==}
     engines: {node: '>= 8'}
 
   default-browser-id@5.0.1:
@@ -1125,8 +1127,8 @@ packages:
     engines: {node: '>= 8'}
     hasBin: true
 
-  ws@8.22.0:
-    resolution: {integrity: sha512-Ydggc987+RO0AnWtZ/7Wq9FtNvcrL1b/RO0ud9mWjUPgDrsAAwQSF51sm2hm1XofbU/4jkpGEsLFsZZxU+1DOg==}
+  ws@8.23.0:
+    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -1163,7 +1165,7 @@ snapshots:
   '@agentclientprotocol/codex-acp@2.16.1(patch_hash=fab2de3f2ca96a299c44ed1330386dd3552754edc2a87f9a882e78a8d56af031)(@modelcontextprotocol/server@2.4.0)':
     dependencies:
       '@agentclientprotocol/sdk': 2.15.0(@modelcontextprotocol/server@2.4.0)(zod@4.6.6)
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.1
       diff: 9.0.0
       open: 11.0.4
       vscode-jsonrpc: 9.0.3
@@ -1300,7 +1302,7 @@ snapshots:
   '@modelcontextprotocol/client@2.3.0':
     dependencies:
       '@modelcontextprotocol/core': 2.3.0
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.1
       eventsource: 3.0.7
       eventsource-parser: 3.1.1
       jose: 6.2.12
@@ -1542,7 +1544,7 @@ snapshots:
   core-util-is@1.0.3:
     optional: true
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.1:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -1850,7 +1852,7 @@ snapshots:
     dependencies:
       isexe: 2.0.0
 
-  ws@8.22.0: {}
+  ws@8.23.0: {}
 
   wsl-utils@1.0.1:
     dependencies:
@@ -1863,7 +1865,7 @@ snapshots:
     dependencies:
       '@agentclientprotocol/sdk': 1.4.0(zod@4.6.6)
       '@napi-rs/keyring': 2.1.2
-      ws: 8.22.0
+      ws: 8.23.0
       zod: 4.6.6
     transitivePeerDependencies:
       - bufferutil
@@ -1873,7 +1875,7 @@ snapshots:
     dependencies:
       '@agentclientprotocol/sdk': 1.4.0(zod@4.6.7)
       '@napi-rs/keyring': 2.1.2
-      ws: 8.22.0
+      ws: 8.23.0
       zod: 4.6.7
     transitivePeerDependencies:
       - bufferutil
