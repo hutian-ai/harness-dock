@@ -8,6 +8,8 @@ allowBuilds:
   esbuild: true
   zcode-acp-server: false
 overrides:
+  # Dock passes the selected native executable via CODEX_PATH. Never ship a fallback CLI.
+  "@agentclientprotocol/codex-acp@2.16.1>@openai/codex": "-"
   # Dock launches dist/index.js (stdio ACP). Martty is used only by the interactive TUI.
   "zcode-acp-server@0.88.0>zcode-acp-martty": "-"
 patchedDependencies:

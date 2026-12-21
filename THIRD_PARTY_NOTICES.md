@@ -30,13 +30,14 @@ these notices and the upstream license files when redistributing modified builds
   package's `LICENSE.md`.
 - The platform-specific `@openclaw/fs-safe-*` packages use the matching
   `@openclaw/fs-safe` package's MIT `LICENSE`.
-- The `@openai/codex@0.178.0` wrapper and its platform package omit standalone
-  license files from their npm archives. The daemon therefore includes the
-  original [LICENSE](https://github.com/openai/codex/blob/rust-v0.178.0/LICENSE)
+- The daemon uses the selected local Codex installation. The bundled ACP
+  adapter excludes its fallback `@openai/codex` CLI and platform binaries.
+  The repository retains the original license files for `@openai/codex@0.178.0`.
+  You can find the [LICENSE](https://github.com/openai/codex/blob/rust-v0.178.0/LICENSE)
   and [NOTICE](https://github.com/openai/codex/blob/rust-v0.178.0/NOTICE) under
   `third-party/openai-codex/`. The upstream NOTICE identifies Ratatui-derived code;
   its MIT notice is included there as well. Sources and hashes are recorded beside
-  these files. Changing that dependency version requires reviewing this supplement.
+  these files. Reintroducing the CLI requires reviewing this supplement.
 
 Packages offering `(MIT OR GPL-3.0-or-later)` are used under their MIT option.
 Combined license expressions such as `(MIT AND Zlib)` retain both sets of terms.

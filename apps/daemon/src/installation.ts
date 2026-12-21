@@ -7,6 +7,7 @@ import {
   lstat,
   mkdir,
   open,
+  readdir,
   readFile,
   realpath,
   rename,
@@ -22,7 +23,7 @@ import {
   sep,
   toNamespacedPath,
 } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import {
   assertWindowsPrivatePath,
@@ -310,8 +311,9 @@ async function stage(
         : installedRuntime,
   };
   await mkdir(join(root, "releases"), { recursive: true, mode: 0o700 });
+  await checkReleaseDirectory(join(root, "releases"));
   try {
-    await lstat(target);
+    await checkReleaseDirectory(target);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     const pending = join(root, "releases", `.staging-${randomUUID()}`);
@@ -331,6 +333,79 @@ async function stage(
   }
   await preflight(root, release);
   return release;
+}
+
+async function checkReleaseDirectory(path: string) {
+  const info = await lstat(path);
+  if (
+    !info.isDirectory() ||
+    info.isSymbolicLink() ||
+    (await realpath(path)) !== path
+  )
+    throw new Error("invalid_installation_directory");
+  return info;
+}
+
+// Called only under the installation owner after a successful switch. A CLI
+// upgrade can reuse Node from an older release even after its id falls out of
+// the rollback pair. The helper performing this operation may also live there.
+async function pruneReleases(
+  root: string,
+  record: Installation,
+  status?: LocalStatus,
+) {
+  const directory = join(root, "releases");
+  const parent = await checkReleaseDirectory(directory);
+  const keep = new Set([record.current.id, record.previous?.id]);
+  for (const file of [
+    record.current.runtime,
+    record.previous?.runtime,
+    status?.entrypoint,
+    status?.runtime,
+    process.execPath,
+    fileURLToPath(import.meta.url),
+  ]) {
+    if (!file) continue;
+    const rel = relative(
+      toNamespacedPath(directory),
+      toNamespacedPath(await realpath(file)),
+    );
+    keep.add(rel.split(sep)[0]?.toLowerCase());
+  }
+  for (const id of await readdir(directory)) {
+    if (keep.has(id) || !/^[a-f0-9]{64}$/u.test(id)) continue;
+    const path = join(directory, id);
+    try {
+      const before = await checkReleaseDirectory(path);
+      if (!(await lstat(join(path, "dock-release.json"))).isFile()) continue;
+      const verified = await verifyRelease(path);
+      if (verified.id !== id) continue;
+      const pkg = JSON.parse(
+        await readFile(join(path, "package.json"), "utf8"),
+      );
+      if (
+        pkg.name !== "@harness-dock/daemon" ||
+        pkg.version !== verified.manifest.version
+      )
+        continue;
+      const currentParent = await checkReleaseDirectory(directory);
+      const after = await checkReleaseDirectory(path);
+      if (
+        parent.dev !== currentParent.dev ||
+        parent.ino !== currentParent.ino ||
+        before.dev !== after.dev ||
+        before.ino !== after.ino
+      )
+        return;
+      // A partial removal must not occupy a valid release id on a later install.
+      const retired = join(directory, `.retired-${randomUUID()}`);
+      await rename(path, retired);
+      await rm(retired, { recursive: true, maxRetries: 2 });
+    } catch {
+      // Unknown, modified or locked releases are never a reason to undo activation.
+      continue;
+    }
+  }
 }
 
 const launcher = `#!/usr/bin/env node
@@ -635,6 +710,9 @@ export async function manageInstallation(
           );
         }
       }
+      await pruneReleases(root, record, status).catch(() => {
+        // Cleanup is optional if the release directory or a runtime cannot be resolved.
+      });
       return {
         root,
         current: next,

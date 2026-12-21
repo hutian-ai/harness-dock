@@ -1,5 +1,4 @@
 import { cp, readdir, readFile, realpath, writeFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
 import { join, relative, resolve, sep } from "node:path";
 
 interface PackageNotice {
@@ -65,32 +64,10 @@ export async function writeBundleNotices(directory: string): Promise<void> {
         join(parent, parentName === "esbuild" ? "LICENSE.md" : "LICENSE"),
       );
     }
-    if (manifest.name === "@openai/codex") {
-      const supplement = join(root, "third-party/openai-codex");
-      const metadata = JSON.parse(
-        await readFile(join(supplement, "SOURCES.json"), "utf8"),
+    if (manifest.name === "@openai/codex")
+      throw new Error(
+        "Unexpected bundled Codex CLI: check the codex-acp override",
       );
-      if (
-        manifest.version !== metadata.version &&
-        !manifest.version.startsWith(metadata.version + "-")
-      )
-        throw new Error(
-          "Review the Codex license supplement after a version change",
-        );
-      for (const [file, data] of Object.entries(metadata.files) as [
-        string,
-        { sha256: string },
-      ][]) {
-        const digest = createHash("sha256")
-          .update(await readFile(join(supplement, file)))
-          .digest("hex");
-        if (digest !== data.sha256)
-          throw new Error(`Codex license supplement hash mismatch: ${file}`);
-      }
-      sources.push(
-        ...Object.keys(metadata.files).map((file) => join(supplement, file)),
-      );
-    }
     if (!sources.length)
       throw new Error(`No distributed license text: ${manifest.name}`);
     notices.push({
@@ -122,15 +99,6 @@ export async function writeBundleNotices(directory: string): Promise<void> {
     resolve("THIRD_PARTY_NOTICES.md"),
     join(root, "THIRD_PARTY_NOTICES.md"),
   );
-  if (
-    JSON.parse(await readFile(join(root, "package.json"), "utf8")).name ===
-    "@harness-dock/daemon"
-  )
-    await cp(
-      resolve("third-party/openai-codex"),
-      join(root, "third-party/openai-codex"),
-      { recursive: true },
-    );
   await visitModules(join(root, "node_modules"));
   await writeFile(
     join(root, "THIRD_PARTY_NOTICES.json"),

@@ -11,7 +11,40 @@ use gpui_kit::*;
 use presentation::{ActivityState, ConnectionState};
 use serde_json::{Value, json};
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+// Keep failed attempts separate from the last valid snapshot used by the tray.
+#[derive(Default)]
+enum RefreshRetry {
+    #[default]
+    None,
+    After { deadline: Instant, boot: bool },
+    Manual,
+}
+
+impl RefreshRetry {
+    fn failed(op: &str, code: &str, now: Instant) -> Self {
+        match code {
+            "invalid_panel_preferences" | "windows_private_path_unavailable" => Self::Manual,
+            _ => Self::After {
+                deadline: now + Duration::from_secs(10),
+                boot: op == "preferences",
+            },
+        }
+    }
+
+    fn allows_poll(&self, now: Instant) -> bool {
+        match self {
+            Self::None => true,
+            Self::After { deadline, .. } => now >= *deadline,
+            Self::Manual => false,
+        }
+    }
+
+    fn needs_bootstrap(&self) -> bool {
+        matches!(self, Self::Manual | Self::After { boot: true, .. })
+    }
+}
 
 #[derive(Clone)]
 pub struct Pending {
@@ -80,6 +113,7 @@ pub struct Panel {
     pub tray_available: bool,
     pub pending: Option<Pending>,
     pub refreshed: Instant,
+    refresh_retry: RefreshRetry,
     pub stale: bool,
     page: Page,
     execution_filter: usize,
@@ -193,6 +227,7 @@ impl Panel {
             tray_available: false,
             pending: None,
             refreshed: Instant::now(),
+            refresh_retry: RefreshRetry::None,
             stale: true,
             page: Page::Home,
             execution_filter: 0,
@@ -630,6 +665,11 @@ impl Panel {
         if self.busy {
             return;
         }
+        // Retry the full selection (including any pending receipt) after a failed boot.
+        if self.refresh_retry.needs_bootstrap() {
+            self.bootstrap(cx);
+            return;
+        }
         let (op, fields) = match &self.pending {
             Some(p) if !self.stale && yes(&self.state, "running") => {
                 ("test-status", json!({"testId":p.id,"provider":p.provider}))
@@ -841,8 +881,11 @@ impl Panel {
                             this.deferred = None;
                             this.stale = true;
                             this.navigate(Page::Home, cx);
-                            this.bootstrap(cx);
-                            return;
+                            // A selection can change again during bootstrap. Bound that race too.
+                            if op != "preferences" {
+                                this.bootstrap(cx);
+                                return;
+                            }
                         }
                         if op == "log-location" {
                             this.notice = Some(
@@ -889,6 +932,7 @@ impl Panel {
                         });
                         if ["status", "test-status", "preferences"].contains(&op) {
                             this.stale = true;
+                            this.refresh_retry = RefreshRetry::failed(op, &code, Instant::now());
                         }
                         // Read back the original identity after an unconfirmed mutation. Never retry the mutation.
                         if ![
@@ -976,6 +1020,7 @@ impl Panel {
             );
         }
         self.stale = false;
+        self.refresh_retry = RefreshRetry::None;
         self.refreshed = Instant::now();
         if self.provider.is_empty() {
             self.provider = self.state["providers"]
@@ -1320,6 +1365,7 @@ impl Panel {
             && !self.interaction_pending
             && self.deferred.is_none()
             && (self.visible || self.tray_visible || self.pending.is_some() || self.test_running())
+            && self.refresh_retry.allows_poll(Instant::now())
             && self.refreshed.elapsed().as_secs() >= interval
         {
             if self.stale || self.pending.is_some() || self.state["providers"].as_array().is_none()
@@ -1335,5 +1381,39 @@ impl Panel {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod refresh_tests {
+    use super::RefreshRetry;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn invalid_storage_waits_for_manual_refresh_then_reloads_preferences() {
+        let now = Instant::now();
+        for op in ["preferences", "status", "test-status"] {
+            for code in ["invalid_panel_preferences", "windows_private_path_unavailable"] {
+                let retry = RefreshRetry::failed(op, code, now);
+                assert!(!retry.allows_poll(now + Duration::from_secs(3600)));
+                assert!(retry.needs_bootstrap());
+            }
+        }
+    }
+
+    #[test]
+    fn each_failed_read_delays_the_next_poll_from_completion() {
+        let now = Instant::now();
+        for op in ["preferences", "status", "test-status"] {
+            let retry = RefreshRetry::failed(op, "helper_timeout", now);
+            assert!(!retry.allows_poll(now + Duration::from_millis(9999)));
+            assert!(retry.allows_poll(now + Duration::from_secs(10)));
+            assert_eq!(retry.needs_bootstrap(), op == "preferences");
+        }
+        let later = now + Duration::from_secs(30);
+        let retry = RefreshRetry::failed("preferences", "panel_selection_changed", later);
+        assert!(!retry.allows_poll(later));
+        assert!(retry.needs_bootstrap());
+        assert!(RefreshRetry::None.allows_poll(later));
     }
 }

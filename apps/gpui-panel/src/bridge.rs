@@ -235,7 +235,10 @@ pub fn message(code: &str) -> &'static str {
         }
         "helper_timeout" => "读取状态超时，请刷新确认；不会自动重试写操作。",
         "self_test_unsupported" => "当前连接服务不支持此测试。请先运行连接诊断。",
-        "self_test_storage_unavailable" | "invalid_panel_preferences" => {
+        "invalid_panel_preferences" | "windows_private_path_unavailable" => {
+            "无法安全访问本地记录。请检查私有目录的链接、权限和配置，修复后手动刷新。"
+        }
+        "self_test_storage_unavailable" => {
             "无法安全保存本地记录，请检查私有目录权限后刷新。"
         }
         "self_test_id_conflict" => "已有待确认的测试记录，请先核对原记录，不会重发。",
