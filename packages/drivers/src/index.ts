@@ -24,6 +24,7 @@ export {
 export { ToolDeliveryTracker, type ToolDelivery } from "./tool-delivery.ts";
 export {
   CodexExecutor,
+  CodexWriterBusy,
   createCodexRuntime,
   type CodexExecutionConfig,
   type CodexExecutionInput,

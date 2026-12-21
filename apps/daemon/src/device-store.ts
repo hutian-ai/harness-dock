@@ -22,6 +22,12 @@ export interface StoredPreparation {
   input: string;
   sessionKey: string;
   directories: PreparedDirectories;
+  sessionWait?: {
+    fingerprint: string;
+    attempts: number;
+    since: number;
+    lastAt: number;
+  };
   released?: boolean;
   createdAt?: number;
   releasedAt?: number;
@@ -243,6 +249,44 @@ export class DeviceStore {
           ...(row.truncated ? { historyTruncated: true } : {}),
         }
       : undefined;
+  }
+  // Only a positive refusal before ready may return an admission to its
+  // prepared state. Keep the binding and wait history across restarts.
+  deferWriter(execution: StoredExecution): void {
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      const preparation = this.preparation(execution.runId);
+      const current = this.get(execution.runId);
+      if (
+        !preparation ||
+        preparation.released ||
+        current?.state !== "running" ||
+        current.provider !== "codex" ||
+        current.input !== execution.input ||
+        this.#db
+          .prepare("SELECT 1 FROM device_events WHERE run_id=? LIMIT 1")
+          .get(execution.runId)
+      )
+        throw new Error("unsafe_admission_retry");
+      const previous = preparation.sessionWait;
+      this.prepare(execution.runId, {
+        ...preparation,
+        sessionWait: {
+          fingerprint: execution.input,
+          attempts: (previous?.attempts ?? 0) + 1,
+          since: previous?.since ?? current.createdAt ?? Date.now(),
+          lastAt: Date.now(),
+        },
+      });
+      this.#db
+        .prepare("DELETE FROM device_executions WHERE run_id=?")
+        .run(execution.runId);
+      this.#db.exec("COMMIT");
+      this.#overview = undefined;
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
   }
   admit(execution: StoredExecution): void {
     const now = Date.now();

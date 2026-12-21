@@ -151,6 +151,13 @@ export function createCodexRuntime(
   });
 }
 
+// Only raised while opening an existing native thread, before ready or startTurn.
+export class CodexWriterBusy extends Error {
+  constructor() {
+    super("session_busy");
+  }
+}
+
 /** Embeds in an existing execution owner; no SDK listener or second daemon. */
 export class CodexExecutor {
   private readonly config: CodexExecutionConfig;
@@ -473,7 +480,23 @@ export class CodexExecutor {
             cwd: this.config.cwd,
             resumeSessionId: input.resumeThreadId,
           }),
-        );
+        ).catch(async (error: unknown) => {
+          if (
+            input.resumeThreadId &&
+            !signal.aborted &&
+            error instanceof Error &&
+            /(?:This Codex session is in use by another Codex client|thread [a-f0-9-]+ already has an active writer)/i.test(
+              error.message,
+            )
+          ) {
+            // Only the exclusive, empty pre-turn marker is moved. No ready callback,
+            // model request or tool can have occurred on this path.
+            const path = this.path(input.runId);
+            await rename(path, path + ".waiting");
+            throw new CodexWriterBusy();
+          }
+          throw error;
+        });
         const threadId = handle.backendSessionId;
         if (
           !threadId ||

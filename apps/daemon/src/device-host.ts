@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { arch, hostname, platform, release } from "node:os";
 import {
+  CodexWriterBusy,
   discoverProviders,
   providerKeys,
   createProviderAdapters,
@@ -1062,6 +1063,11 @@ export class DeviceHost {
                 prepared.sessionKey !== (input.sessionKey ?? input.runId)
               )
                 throw new Error("execution_not_prepared");
+              if (
+                prepared.sessionWait &&
+                prepared.sessionWait.fingerprint !== fingerprint
+              )
+                throw new Error("execution_identity_conflict");
               const probeAdapter = this.#adapters.get(input.provider);
               const available = this.#providers?.find(
                 (item) => item.key === input.provider,
@@ -1174,6 +1180,7 @@ export class DeviceHost {
                 let pendingPermissions = 0;
                 let permissionTail = Promise.resolve();
                 let started = false;
+                let writerBusy = false;
                 const finishNativeStartup = startStartupSpan(
                   input.runId,
                   "device_native_start",
@@ -1369,6 +1376,12 @@ export class DeviceHost {
                   record.result = result;
                 } catch (error) {
                   finishNativeStartup("failed");
+                  writerBusy =
+                    error instanceof CodexWriterBusy &&
+                    !started &&
+                    !signal.aborted &&
+                    input.provider === "codex" &&
+                    !!input.resumeSessionId;
                   record.state = started ? "unknown" : "failed";
                   record.result = {
                     state: record.state,
@@ -1379,8 +1392,10 @@ export class DeviceHost {
                   observations.close();
                   try {
                     try {
-                      this.#store.save(record);
+                      if (writerBusy) this.#store.deferWriter(record);
+                      else this.#store.save(record);
                     } catch (error) {
+                      writerBusy = false;
                       // A Provider result that cannot be retained must not escape as confirmed success.
                       record.state = "unknown";
                       record.result = {
@@ -1406,6 +1421,7 @@ export class DeviceHost {
                     this.#armIdleTimer();
                   }
                 }
+                if (writerBusy) throw new Error("session_busy");
                 return { provider: input.provider, result: record.result };
               })();
               return { result: active.promise };
