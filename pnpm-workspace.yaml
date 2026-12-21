@@ -11,9 +11,8 @@ overrides:
   # Dock launches dist/index.js (stdio ACP). Martty is used only by the interactive TUI.
   "zcode-acp-server@0.88.0>zcode-acp-martty": "-"
 patchedDependencies:
-  "@agentclientprotocol/codex-acp@2.3.0": patches/@agentclientprotocol__codex-acp@2.3.0.patch
-  "@openclaw/fs-safe@0.27.2": patches/@openclaw__fs-safe@0.27.2.patch
-  acpx@0.22.0: patches/acpx@0.22.0.patch
+  "@agentclientprotocol/codex-acp@2.16.1": patches/@agentclientprotocol__codex-acp@2.16.1.patch
+  acpx@0.27.1: patches/acpx@0.27.1.patch
   zcode-acp-server@0.88.0: patches/zcode-acp-server@0.88.0.patch
 minimumReleaseAgeExclude:
   - zcode-acp-server@0.88.0

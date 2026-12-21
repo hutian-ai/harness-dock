@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — Codex ACP 2.16.1（2026-12-21）
+
+- 从 2.3.0 升级至 [2.16.1](https://github.com/agentclientprotocol/codex-acp/releases/tag/v2.16.1)。复用上游文本补全、Skills 目录注册和 MCP 状态分页，保留精确消息完成、指定 turn 查询和补充消息等 Dock 所需能力。补丁从 14 处缩至 12 处。
+- 按新协议将优先服务档位映射为 `fast`，兼容两种模型速度目录。随包的 Codex 依赖升至 0.178.0，设备仍使用用户选择的原生执行环境。
+- macOS 仓库外分发包实测通过两轮同会话恢复、MCP 审批回执、断线重连和重复请求核对。单独实测运行中补充消息生效、迟到补充被拒绝，按原 turn 回读的消息 ID、阶段、正文与实时事件一致。
+
+## Unreleased — ACPX 与 Windows 临时文件（2026-12-21）
+
+- ACPX 升至 0.27.1，MCP Server 升至 2.4.0。保留受管连接扩展、审批及表单写入回执和严格环境白名单。fs-safe 0.29.0 已包含 [Windows 长路径修复](https://github.com/openclaw/fs-safe/pull/1091)，移除本地补丁。
+- macOS 本地分发包通过仓库外离线安装和真实 Codex 两轮验收，覆盖一次 MCP 工具审批及写入回执、同会话恢复、重复请求和断线重连。验收会话显式选用只读模式，保留设备默认权限。Windows 长路径仍待实机复核。
+
 ## Unreleased macOS device source — 后台保持唤醒（2026-11-17）
 
 - macOS 设备后台默认防止自动睡眠，覆盖空闲待命、任务执行和网络重连；仍允许锁屏与屏幕关闭。保活随后台服务停止释放，退出桌面界面不影响后台；不修改全局电源设置或登记定时唤醒。

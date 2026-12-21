@@ -12,7 +12,7 @@ import {
   rm,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import {
   CodexExecutor,
   createCodexRuntime,
@@ -168,7 +168,7 @@ test(
 import {appendFileSync} from 'node:fs';
 const send = value => process.stdout.write(JSON.stringify(value)+'\\n');
 let turn = 0;
-const configOptions = [{id:'mode',name:'Mode',category:'mode',type:'select',currentValue:'workspace-write',options:[{value:'workspace-write',name:'Workspace access'},{value:'synthetic-mode',name:'Native test mode',description:'Upstream description'},{value:'unconfirmed-mode',name:'Unconfirmed choice'}]}, {id:'model',name:'Model',category:'model',type:'select',currentValue:'synthetic',options:[{value:'synthetic',name:'Synthetic'},{value:'second-model',name:'Second'}]}, {id:'reasoning_effort',name:'Effort',category:'thought_level',type:'select',currentValue:'low',options:[{value:'low',name:'Low'},{value:'high',name:'High'}]}, {id:'fast-mode',name:'Fast',type:'select',currentValue:'off',options:[{value:'on',name:'On'},{value:'off',name:'Off'}]}];
+const configOptions = [{id:'mode',name:'Mode',category:'mode',type:'select',currentValue:'workspace-write',options:[{value:'workspace-write',name:'Workspace access'},{value:'synthetic-mode',name:'Native test mode',description:'Upstream description'},{value:'unconfirmed-mode',name:'Unconfirmed choice'}]}, {id:'model',name:'Model',category:'model',type:'select',currentValue:'synthetic',options:[{value:'synthetic',name:'Synthetic'},{value:'second-model',name:'Second'}]}, {id:'reasoning_effort',name:'Effort',category:'thought_level',type:'select',currentValue:'low',options:[{value:'low',name:'Low'},{value:'high',name:'High'}]}, {id:'fast-mode',name:'Fast',type:'select',currentValue:'off',options:[{value:'fast',name:'Fast'},{value:'off',name:'Off'}]}];
 for await (const line of createInterface({input:process.stdin})) {
  const q=JSON.parse(line); appendFileSync(${JSON.stringify(log)},JSON.stringify({method:q.method,pid:process.pid,params:q.params})+'\\n');
  if(q.id===undefined)continue;
@@ -268,7 +268,7 @@ for await (const line of createInterface({input:process.stdin})) {
       for (const [configId, value] of [
         ["model", "second-model"],
         ["reasoning_effort", "high"],
-        ["fast-mode", "on"],
+        ["fast-mode", "fast"],
       ])
         assert.ok(
           observed.some(
@@ -792,7 +792,7 @@ test(
 import {appendFileSync} from 'node:fs';
 const send = value => process.stdout.write(JSON.stringify({jsonrpc:'2.0',...value})+'\\n');
 let prompt;
-const configOptions=[{id:'mode',name:'Mode',category:'mode',type:'select',currentValue:'workspace-write',options:[{value:'workspace-write',name:'Workspace'}]},{id:'model',name:'Model',category:'model',type:'select',currentValue:'synthetic',options:[{value:'synthetic',name:'Synthetic'}]},{id:'fast-mode',name:'Fast',type:'select',currentValue:'off',options:[{value:'off',name:'Off'},{value:'on',name:'On'}]}];
+const configOptions=[{id:'mode',name:'Mode',category:'mode',type:'select',currentValue:'workspace-write',options:[{value:'workspace-write',name:'Workspace'}]},{id:'model',name:'Model',category:'model',type:'select',currentValue:'synthetic',options:[{value:'synthetic',name:'Synthetic'}]},{id:'fast-mode',name:'Fast',type:'select',currentValue:'off',options:[{value:'off',name:'Off'},{value:'fast',name:'Fast'}]}];
 const options=[{optionId:'one-file',name:'Read file',kind:'allow_once'},{optionId:'whole-directory',name:'Read directory',kind:'allow_once'}];
 for await(const line of createInterface({input:process.stdin})){
  const q=JSON.parse(line);if(q.id===undefined)continue;

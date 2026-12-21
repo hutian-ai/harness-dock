@@ -112,9 +112,9 @@ for (const file of [
 await rmdir(join(daemon, "node_modules/.pnpm"));
 await mkdir(join(daemon, "patches"));
 for (const file of [
-  "acpx@0.22.0.patch",
-  "@agentclientprotocol__codex-acp@2.3.0.patch",
-  "@openclaw__fs-safe@0.27.2.patch",
+  "acpx@0.27.1.patch",
+  "@agentclientprotocol__codex-acp@2.16.1.patch",
+  "zcode-acp-server@0.88.0.patch",
   "README.md",
 ])
   await copyFile(resolve("patches", file), join(daemon, "patches", file));

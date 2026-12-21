@@ -322,8 +322,13 @@ export class CodexExecutor {
               )
             : [],
           serviceTiers:
-            Array.isArray(model.additionalSpeedTiers) &&
-            model.additionalSpeedTiers.includes("fast")
+            (Array.isArray(model.serviceTiers) &&
+              model.serviceTiers.some(
+                (tier) =>
+                  object(tier).id === "priority" || object(tier).id === "fast",
+              )) ||
+            (Array.isArray(model.additionalSpeedTiers) &&
+              model.additionalSpeedTiers.includes("fast"))
               ? ["priority"]
               : [],
         }));
@@ -499,7 +504,7 @@ export class CodexExecutor {
           await runtime.setConfigOption({
             handle,
             key: "fast-mode",
-            value: input.serviceTier === "priority" ? "on" : "off",
+            value: input.serviceTier === "priority" ? "fast" : "off",
             signal,
           });
         });

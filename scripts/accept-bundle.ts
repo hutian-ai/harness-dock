@@ -72,12 +72,11 @@ const driverRequire = createRequire(
   join(directory, "daemon/node_modules/@harness-dock/drivers/package.json"),
 );
 for (const [dependency, patch] of [
-  ["acpx", "acpx@0.22.0.patch"],
+  ["acpx", "acpx@0.27.1.patch"],
   [
     "@agentclientprotocol/codex-acp",
-    "@agentclientprotocol__codex-acp@2.3.0.patch",
+    "@agentclientprotocol__codex-acp@2.16.1.patch",
   ],
-  ["@openclaw/fs-safe", "@openclaw__fs-safe@0.27.2.patch"],
   ["zcode-acp-server", "zcode-acp-server@0.88.0.patch"],
 ]) {
   const packageDirectory = dirname(

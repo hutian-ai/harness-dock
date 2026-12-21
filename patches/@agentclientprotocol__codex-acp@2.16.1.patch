@@ -1,0 +1,229 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -33469,11 +33469,15 @@
+ }
+ 
+ // src/ContentChunks.ts
++function dockMeta(fields) {
++  return { "harness-dock": { version: 1, ...fields } };
++}
+ function createMessagePhaseMeta(phase, airClient) {
+   if (!phase) {
+     return void 0;
+   }
+-  return airOnlyMeta(airClient, AIR_MESSAGE_PHASE_KEY, phase);
++  const meta = airOnlyMeta(airClient, AIR_MESSAGE_PHASE_KEY, phase);
++  return phase === "commentary" || phase === "final_answer" ? { ...meta, ...dockMeta({ phase }) } : meta;
+ }
+ function createUserMessageChunk(content, messageId, meta3) {
+   if (messageId) {
+@@ -39097,7 +39101,10 @@
+   };
+ }
+ function prepareCodexStartupConfig(config2) {
+-  const appServerStartupArgs = ["app-server"];
++  const args = JSON.parse(process.env.CODEX_ACP_APP_SERVER_ARGS ?? "[]");
++  if (!Array.isArray(args) || args.length > 64 || !args.every(arg => typeof arg === "string") ||
++      Buffer.byteLength(JSON.stringify(args)) > 65536) throw new Error("Invalid CODEX_ACP_APP_SERVER_ARGS");
++  const appServerStartupArgs = ["app-server", ...args];
+   if (!config2) return { sessionConfig: config2, appServerStartupArgs };
+   const { hooks, projects, ...sessionConfig } = expandConfigTables(config2, "projects");
+   if (hooks !== void 0) appServerStartupArgs.push(...configOverride("hooks", hooks));
+@@ -39952,7 +39959,10 @@
+     const instructions = await this.resolveSessionInstructions(request, void 0, true);
+     const additionalDirectories = readAdditionalDirectories(request);
+     const developerInstructions = instructions?.developerInstructions;
+-    const skillRoots = skillRootsOf(additionalDirectories);
++    const extra = JSON.parse(process.env.CODEX_ACP_SKILL_ROOTS ?? "[]");
++    if (!Array.isArray(extra) || extra.length > 64 || !extra.every(root => typeof root === "string" && isAbsoluteProtocolPath(root)))
++      throw new Error("Invalid CODEX_ACP_SKILL_ROOTS");
++    const skillRoots = [...new Set([...skillRootsOf(additionalDirectories), ...extra])];
+     const { config: config2, skippedMcpServers, defaultPermissionProfileId, ...permissionProfileMetadata } = await this.createSessionConfig(request.cwd, additionalDirectories, request.mcpServers ?? []);
+     const autoReview = !defaultPermissionProfileId && AgentMode.Agent.isAllowedBy(permissionProfileMetadata.modeRequirements ?? {});
+     const response = await this.codexClient.threadStart({
+@@ -40408,7 +40418,7 @@
+       ...agentMode && { approvalPolicy: agentMode.approvalPolicy, approvalsReviewer: agentMode.approvalsReviewer },
+       ...agentMode?.sandboxPolicy && { sandboxPolicy: agentMode.sandboxPolicy },
+       ...agentMode?.permissionProfileId && { permissions: agentMode.permissionProfileId },
+-      summary: disableSummary ? "none" : "auto",
++      summary: disableSummary ? "none" : ["auto", "concise", "detailed", "none"].includes(this.config.model_reasoning_summary) ? this.config.model_reasoning_summary : "auto",
+       effort,
+       model: modelId.model,
+       serviceTier,
+@@ -46070,6 +46080,14 @@
+     }
+     if (ignoredBySubagents) return;
+     if (updateEvent === void 0) updateEvent = await this.createUpdateEvent(notification);
++    const dock = this.session.protocolVersion === 1 && threadId === this.sessionState.sessionId
++      ? this.dockUpdate(notification) : null;
++    if (dock?.event?.kind === "item" && (updateEvent?.sessionUpdate === "tool_call" || updateEvent?.sessionUpdate === "tool_call_update")) {
++      updateEvent = { ...updateEvent, _meta: { ...updateEvent._meta, ...dockMeta({ nativeItem: dock.event }) } };
++    } else if (dock) {
++      if (updateEvent) await this.publishUpdate(updateEvent);
++      updateEvent = { sessionUpdate: "session_info_update", _meta: dockMeta(dock) };
++    }
+     if (updateEvent) {
+       await this.publishUpdate(updateEvent, this.subagents.notificationSessionId(notification));
+     }
+@@ -46148,6 +46166,54 @@
+     if (rootTurnId === null) return;
+     const oversized = Buffer.byteLength(params.diff, "utf8") > AGENT_FILE_CHANGE_REPORT_MAX_DIFF_BYTES;
+     this.childTurnDiffs.set(key, { rootTurnId, diff: oversized ? null : params.diff });
++  }
++  dockUpdate({ method, params }) {
++    const { threadId, turnId, item } = params;
++    const event = fields => ({ event: { threadId, turnId, ...fields } });
++    switch (method) {
++      case "turn/started":
++        return event({ kind: "turn_started", turnId: params.turn.id });
++      case "turn/completed":
++        this.dockSummaries?.clear();
++        return null;
++      case "turn/diff/updated":
++        return event({ kind: "diff", diff: Buffer.byteLength(params.diff) <= AGENT_FILE_CHANGE_REPORT_MAX_DIFF_BYTES ? params.diff : null });
++      case "thread/tokenUsage/updated":
++        return event({ kind: "usage", turnId: turnId ?? this.sessionState.currentTurnId, total: params.tokenUsage.total });
++      case "item/started":
++      case "item/completed": {
++        const completed = method === "item/completed";
++        if (completed && item.type === "agentMessage") return { messageCompleted: {
++          messageId: item.id, providerTurnId: turnId, phase: item.phase ?? null, text: item.text
++        } };
++        if (completed && item.type === "reasoning") this.dockSummaries?.delete(JSON.stringify([turnId, item.id]));
++        const details = this.dockItemDetails(item);
++        return details && event({ kind: "item", stage: completed ? "completed" : "started", item: details });
++      }
++      case "item/reasoning/summaryTextDelta": {
++        const { itemId: id, summaryIndex: index, delta } = params;
++        if (typeof turnId !== "string" || typeof id !== "string" || !Number.isSafeInteger(index) || index < 0 || index >= 32 || typeof delta !== "string") return null;
++        const key = JSON.stringify([turnId, id]);
++        const summaries = this.dockSummaries ??= new Map();
++        if (!summaries.has(key) && summaries.size >= 128) summaries.delete(summaries.keys().next().value);
++        const parts = summaries.get(key) ?? [];
++        const remaining = 16000 - parts.join("\n\n").length;
++        if (remaining <= 0) return null;
++        parts[index] = (parts[index] ?? "") + delta.slice(0, remaining);
++        summaries.set(key, parts);
++        return event({ kind: "item", stage: "updated", item: { id, type: "reasoning", summary: parts.join("\n\n").slice(0, 16000) } });
++      }
++    }
++  }
++  dockItemDetails(item) {
++    if (!["commandExecution", "mcpToolCall", "dynamicToolCall", "webSearch", "fileChange", "reasoning"].includes(item.type)) return null;
++    const result = { id: item.id, type: item.type };
++    if (item.type === "reasoning" && Array.isArray(item.summary)) result.summary = item.summary.filter(part => typeof part === "string").slice(0, 32).join("\n\n").slice(0, 16000);
++    for (const key of ["status", "durationMs"]) if (item[key] !== undefined) result[key] = item[key];
++    if (item.type === "commandExecution") Object.assign(result, { command: item.command, cwd: item.cwd, commandActions: item.commandActions });
++    if (item.type === "dynamicToolCall") Object.assign(result, { tool: item.tool, success: item.success });
++    if (item.type === "fileChange") result.changes = (item.changes ?? []).map(change => ({ path: change.path, kind: change.kind.type }));
++    return Buffer.byteLength(JSON.stringify(result), "utf8") <= 262144 ? result : { id: item.id, type: item.type };
+   }
+   async createUpdateEvent(notification) {
+     switch (notification.method) {
+@@ -46285,10 +46351,10 @@
+         ) : this.createContextCompactedEvent();
+       case "item/reasoning/summaryTextDelta":
+         this.completeRetryIncidentOnTurnProgress(notification.params.threadId);
+-        return this.createReasoningDeltaEvent(notification.params);
++        return null;
+       case "item/reasoning/textDelta":
+         this.completeRetryIncidentOnTurnProgress(notification.params.threadId);
+-        return this.createReasoningDeltaEvent(notification.params);
++        return null;
+       case "item/reasoning/summaryPartAdded":
+         this.completeRetryIncidentOnTurnProgress(notification.params.threadId);
+         return this.createReasoningSectionBreakEvent(notification.params);
+@@ -46627,7 +46693,7 @@
+     this.streamsFor(threadId).agentMessagePhases.set(item.id, item.phase);
+   }
+   createCompletedReasoningEvent(item) {
+-    const parts = item.summary.length > 0 ? item.summary : item.content;
++    const parts = item.summary;
+     const text = parts.filter((part) => part.length > 0).join("\n\n");
+     if (text.length === 0) {
+       return null;
+@@ -47589,7 +47655,11 @@
+   const description = correlatedCallId !== void 0 ? params.message : null;
+   const meta3 = {
+     ...requestPermissionMeta(renderer.capabilities, title, description)._meta,
+-    ...context.isToolApproval && params.mode !== "url" ? { is_mcp_tool_approval: true } : {}
++    ...context.isToolApproval && params.mode !== "url" ? {
++      is_mcp_tool_approval: true,
++      ...[params.serverName, params._meta?.tool_name].every(s => typeof s === "string" && s.length && s.length <= 256)
++        ? dockMeta({ mcpApproval: { server: params.serverName, tool: params._meta.tool_name } }) : {}
++    } : {}
+   };
+   return {
+     request: {
+@@ -56013,6 +56083,57 @@
+     await this.readyForSessionlessRequest();
+     return { trusted: await this.runWithProcessCheck(() => trustCodexHooks(this.codexAcpClient.appServerClient, cwd, hooks)) };
+   }
++  // Local, versioned harness-dock extension. No arbitrary app-server RPC forwarding.
++  async dockControl(params) {
++    return await this.runWithProcessCheck(async () => {
++      const client = this.codexAcpClient.appServerClient;
++      if (params.operation === "inspect") {
++        let nativeHost;
++        if (params.hostStatus === true) {
++          if (typeof params.threadId !== "string" || !this.sessions.has(params.threadId)) throw RequestError.invalidParams();
++          nativeHost = { status: "unavailable" };
++          try {
++            const servers = await listMcpServerStatus(this.codexAcpClient, params.threadId);
++            const server = servers.find(server => server.name === "codex_app");
++            nativeHost.status = !server ? "disabled" : server.runtimeStatus === "connected" && !server.toolsError ? "connected" : "unavailable";
++          } catch { /* Optional desktop MCP diagnostics do not disable the harness. */ }
++        }
++        const [{ config }, models] = await Promise.all([
++          client.configRead({ includeLayers: false, cwd: process.cwd() }),
++          this.codexAcpClient.fetchAvailableModels()
++        ]);
++        return { models, nativeHost, config: {
++          approvalPolicy: config.approval_policy,
++          sandbox: config.sandbox_mode,
++          nativeMemoryDisabled: config.features?.memories === false &&
++            config.memories?.generate_memories === false && config.memories?.use_memories === false
++        } };
++      }
++      if (typeof params.threadId !== "string" || !params.threadId ||
++          typeof params.turnId !== "string" || !params.turnId) throw RequestError.invalidParams();
++      if (params.operation === "read_turn") {
++        const { thread } = await client.threadReadWithHistory(params.threadId);
++        const turn = thread.turns.find((item) => item.id === params.turnId);
++        return { threadId: thread.id, turn: turn ? {
++          id: turn.id, status: turn.status, error: turn.error,
++          messages: turn.items.filter((item) => item.type === "agentMessage").map((item) => ({
++            id: item.id, phase: item.phase ?? null, text: item.text
++          }))
++        } : null };
++      }
++      if (params.operation === "steer") {
++        if (typeof params.text !== "string" || !params.text) throw RequestError.invalidParams();
++        const session = this.sessions.get(params.threadId);
++        if (!session || session.currentTurnId !== params.turnId || codexRunningTurnId(session, params.turnId) !== params.turnId) return { accepted: false };
++        const result = await this.codexAcpClient.steerTurn({
++          threadId: params.threadId, turnId: params.turnId,
++          prompt: [{ type: "text", text: params.text }]
++        });
++        return { accepted: result.turnId === params.turnId, turnId: result.turnId };
++      }
++      throw RequestError.invalidParams();
++    });
++  }
+   async extMethod(method, params) {
+     const methodRequest = { method, params };
+     if (!isExtMethodRequest(methodRequest)) {
+@@ -59573,7 +59694,7 @@
+     return content;
+   }
+   createReasoningUpdates(item) {
+-    const parts = item.summary.length > 0 ? item.summary : item.content;
++    const parts = item.summary;
+     const messageId = item.id;
+     return parts.map((text) => createAgentTextThoughtChunk(text, messageId));
+   }
+@@ -62059,2 +62180,3 @@
+   let advertisedMcp = null;
++  v1Agent.onRequest("_harness-dock/control", { parse: value => value }, ctx => getAgent().dockControl(ctx.params));
+   const withSupportedMcpServers = (handle) => (ctx) => {

@@ -242,7 +242,9 @@ export async function acceptDevice(
       runId: activeRun,
       sessionKey,
       model,
-      config: { effort: "low" },
+      // Auto review can approve the marker internally. Exercise the caller's
+      // approval and transport receipt in this isolated read-only session.
+      config: { effort: "low", mode: "read-only" },
       retainSession: true,
       prompt: `Remember ${contextMarker} for the next turn. Call synthetic_marker exactly once, then reply only with the marker returned by that tool. Do not repeat the context marker or run other tools.`,
       tools: {
