@@ -1,3 +1,4 @@
+import { reconcileZcode, type RecoveryAnchor } from "./zcode-recovery.ts";
 import { ZcodeHost, type ZcodeHostEnvironment } from "./zcode.ts";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -95,6 +96,7 @@ export interface ProviderAdapters {
     context: unknown,
     runId: string,
     signal: AbortSignal,
+    anchor?: RecoveryAnchor,
   ): Promise<{
     state: "unknown" | "completed" | "failed" | "cancelled";
   } | null>;
@@ -119,7 +121,14 @@ export function createProviderAdapters(
         codex: scope === "inspection" ? recoveryHost : createCodex(),
       });
     },
-    async reconcile(provider, context, runId, signal) {
+    async reconcile(provider, context, runId, signal, anchor) {
+      if (provider === "zcode" && context)
+        return reconcileZcode(
+          context as ZcodeHostEnvironment,
+          runId,
+          signal,
+          anchor,
+        );
       if (provider !== "codex" || !context) return null;
       return recoveryHost.reconcile(
         context as CodexHostEnvironment,
@@ -270,7 +279,7 @@ function createZcodeAdapter(
           promptCapabilities: inspection.promptCapabilities,
           browser: "unverified",
           sessionResume: inspection.sessionResume ? "native" : "unsupported",
-          resultQuery: "unsupported",
+          resultQuery: "native",
           exactFinalAnswer: false,
           callerSkills: false,
           permissionInteractions: ["options"],

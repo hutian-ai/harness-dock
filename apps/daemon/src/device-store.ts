@@ -505,6 +505,17 @@ export class DeviceStore {
     }
     return !exceeded;
   }
+  lastOutputId(runId: string): string | undefined {
+    const row = this.#db
+      .prepare(
+        `SELECT json_extract(payload,'$.messageId') AS id FROM device_events
+      WHERE run_id=? AND kind='event' AND json_extract(payload,'$.type')='text_delta'
+      AND json_extract(payload,'$.stream')='output' AND json_extract(payload,'$.tag')='agent_message_chunk'
+      ORDER BY sequence DESC LIMIT 1`,
+      )
+      .get(runId);
+    return typeof row?.id === "string" ? row.id : undefined;
+  }
   events(
     runId: string,
     after: number,

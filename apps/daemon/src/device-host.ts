@@ -1473,11 +1473,22 @@ export class DeviceHost {
     if (["completed", "failed", "cancelled"].includes(record.state))
       return { provider: record.provider, result: record.result };
     return this.#maintain(async () => {
+      if (this.#active.has(runId)) throw new Error("busy");
       const result = await this.providers.reconcile(
         record.provider,
         record.environment,
         runId,
         AbortSignal.any([this.#lifetime.signal, AbortSignal.timeout(30_000)]),
+        record.provider === "zcode"
+          ? {
+              createdAt: record.createdAt,
+              hostRestarted:
+                record.admissionRecovery?.evidence === "host_restarted",
+              messageId: record.historyTruncated
+                ? undefined
+                : this.#store.lastOutputId(runId),
+            }
+          : undefined,
       );
       if (result) {
         record.state = result.state;

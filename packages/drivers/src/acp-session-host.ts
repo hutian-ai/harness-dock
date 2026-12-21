@@ -1,5 +1,6 @@
 import type { McpServerStdio } from "@agentclientprotocol/sdk";
 import { createHash, randomUUID } from "node:crypto";
+import { renameSync, writeFileSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createAcpRuntime, type AcpRuntimeOptions } from "acpx/runtime";
@@ -92,6 +93,7 @@ export interface AcpHostInput<
   ): Promise<NativePermissionDecision>;
 }
 type TurnState = {
+  checkpoint?: (messageId?: string, blocked?: boolean) => void;
   rpcId?: number | string;
   promptSent: boolean;
   terminal?: Pick<AcpEvidence, "state" | "stopReason" | "error">;
@@ -216,6 +218,13 @@ export class AcpSessionHost<E extends AcpHostEnvironment, TDelivery = unknown> {
         };
       }
     }
+    if (
+      turn.terminal &&
+      message.id === turn.rpcId &&
+      direction === "inbound" &&
+      !("method" in message)
+    )
+      turn.checkpoint?.();
     // Session loading can replay pending tool calls from earlier turns. Only
     // the current prompt can supply detail for this turn's permission card.
     if (
@@ -227,6 +236,20 @@ export class AcpSessionHost<E extends AcpHostEnvironment, TDelivery = unknown> {
     )
       return;
     const update = object(object(message.params).update);
+    if (
+      update.sessionUpdate === "agent_message_chunk" &&
+      typeof update.messageId === "string"
+    ) {
+      if (update.messageId.startsWith("turninfo_")) {
+        if (
+          !/^✓ (?:completed|已完成)(?:$| · )/u.test(
+            String(object(update.content).text),
+          )
+        )
+          turn.checkpoint?.(undefined, true);
+      } else if (update.messageId.startsWith("msg_"))
+        turn.checkpoint?.(update.messageId);
+    }
     if (
       !["tool_call", "tool_call_update"].includes(
         String(update.sessionUpdate),
@@ -277,7 +300,7 @@ export class AcpSessionHost<E extends AcpHostEnvironment, TDelivery = unknown> {
       if (Buffer.byteLength(encoded, "utf8") > MAX_EVIDENCE_BYTES)
         throw new Error("resource_exhausted:evidence_bytes");
       const temporary = `${target}.${randomUUID()}.tmp`;
-      await writeFile(temporary, encoded, { mode: 0o600 });
+      await writeFile(temporary, encoded, { mode: 0o600, flush: true });
       await rename(temporary, target);
     };
     try {
@@ -389,6 +412,40 @@ export class AcpSessionHost<E extends AcpHostEnvironment, TDelivery = unknown> {
         });
       signal.throwIfAborted();
       this.#initialization.assertImages(input.attachments);
+      if (this.dialect.agent === "zcode") {
+        let lastId: string | undefined,
+          blocked = false;
+        // The ACP observer is synchronous. Flush only on identity changes or a terminal RPC,
+        // independently of the downstream event queue and final answer projection.
+        turn.checkpoint = (id, invalid) => {
+          if (id && id === lastId) return;
+          if (id) lastId = id;
+          blocked ||= !!invalid;
+          const terminal = turn.terminal && {
+            state: turn.terminal.state,
+            stopReason: turn.terminal.stopReason,
+          };
+          const temp = target + "." + randomUUID() + ".tmp";
+          try {
+            if ((lastId?.length ?? 0) > 512)
+              throw new Error("invalid_message_id");
+            writeFileSync(
+              temp,
+              JSON.stringify({
+                runId: input.runId,
+                sessionId: handle.backendSessionId,
+                messageId: lastId,
+                terminal,
+                blocked,
+              }),
+              { flag: "wx", mode: 0o600, flush: true },
+            );
+            renameSync(temp, target + ".turn");
+          } catch {
+            outputAbort.abort(new Error("zcode_checkpoint_failed"));
+          }
+        };
+      }
       await input.onReady(handle.backendSessionId);
       signal.throwIfAborted();
       active = true;
