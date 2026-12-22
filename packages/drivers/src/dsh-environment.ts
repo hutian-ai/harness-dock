@@ -100,6 +100,7 @@ export async function discoverDshInstallation(options: {
     return {
       ...descriptor,
       status: "installed",
+      entrypoint: candidate.path,
       executable: await realpath(candidate.path),
       source: candidate.source,
       candidates: available.map((value) => value.path),

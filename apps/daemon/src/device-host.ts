@@ -2,7 +2,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { arch, hostname, platform, release } from "node:os";
 import {
   CodexWriterBusy,
-  discoverProviders,
+  discoverProvider,
+  installationStamp,
   providerKeys,
   createProviderAdapters,
   boundedObservation,
@@ -206,6 +207,8 @@ export class DeviceHost {
   readonly #lifetime = new AbortController();
   readonly #adapters = new Map<ProviderKey, ProviderAdapter>();
   readonly #adapterKeys = new Map<ProviderKey, string>();
+  // A null stamp means a previously usable installation is being replaced.
+  readonly #installationStamps = new Map<ProviderKey, string | null>();
   #providers?: InventoryProvider[];
   #probing?: Promise<unknown>;
   #maintenance?: Promise<unknown>;
@@ -755,6 +758,139 @@ export class DeviceHost {
   async inventory(refresh = false): Promise<unknown> {
     return this.#inspectInventory(refresh);
   }
+  #inspectionSignal(signal?: AbortSignal) {
+    return AbortSignal.any([
+      this.#lifetime.signal,
+      AbortSignal.timeout(90_000),
+      ...(signal ? [signal] : []),
+    ]);
+  }
+
+  async #discardAdapters(key: ProviderKey) {
+    for (const [sessionKey, session] of this.#sessions)
+      if (session.provider === key) {
+        await session.adapter.close();
+        this.#sessions.delete(sessionKey);
+      }
+    await this.#adapters.get(key)?.close();
+    this.#adapters.delete(key);
+    this.#adapterKeys.delete(key);
+  }
+
+  async #inspectProvider(
+    key: ProviderKey,
+    signal: AbortSignal,
+  ): Promise<InventoryProvider> {
+    let provider: DiscoveredProvider;
+    try {
+      provider = await discoverProvider(key, {
+        overrides: this.config.providers,
+        signal,
+      });
+    } catch (error) {
+      // An updater can remove a candidate between enumeration and realpath.
+      signal.throwIfAborted();
+      const previous = this.#discovered.get(key);
+      if (!previous) throw error;
+      this.#installationStamps.set(key, null);
+      await this.#discardAdapters(key);
+      return {
+        key,
+        displayName: previous.displayName,
+        status: "unavailable",
+        version: null,
+        models: [],
+        checkedAt: Date.now(),
+        error: "provider_discovery_failed",
+      };
+    }
+    const item: InventoryProvider = {
+      key,
+      displayName: provider.displayName,
+      status: provider.status === "installed" ? "unavailable" : provider.status,
+      version: provider.version,
+      models: [],
+      checkedAt: Date.now(),
+    };
+    this.#discovered.set(key, provider);
+    if (provider.status !== "installed") {
+      if (this.#installationStamps.has(key))
+        this.#installationStamps.set(key, null);
+      item.error = provider.reason;
+      await this.#discardAdapters(key);
+      return item;
+    }
+    try {
+      const stamp = await installationStamp(provider);
+      if (!stamp) {
+        this.#installationStamps.set(key, null);
+        await this.#discardAdapters(key);
+        throw new Error("provider_installation_changed");
+      }
+      this.#installationStamps.set(key, stamp);
+      const environment = providerEnvironment(
+        this.config.providers?.[key],
+        process.env,
+        this.proxyDefaults,
+      );
+      const adapterKey = digest(
+        canonical({
+          stamp,
+          version: provider.version,
+          home: provider.home,
+          environment,
+        }),
+      );
+      let adapter = this.#adapters.get(key);
+      if (!adapter || this.#adapterKeys.get(key) !== adapterKey) {
+        await this.#discardAdapters(key);
+        adapter = this.providers.create(
+          provider,
+          { cwd: this.config.cwd, stateDir: this.config.stateDir, environment },
+          "inspection",
+        );
+        this.#adapters.set(key, adapter);
+        this.#adapterKeys.set(key, adapterKey);
+      }
+      const inspection = await adapter.inspect(signal);
+      if ((await installationStamp(provider)) !== stamp) {
+        this.#installationStamps.set(key, null);
+        await this.#discardAdapters(key);
+        throw new Error("provider_installation_changed");
+      }
+      item.inspection = inspection.inspection;
+      item.models = inspection.models;
+      item.capabilities = inspection.capabilities;
+      item.readiness = {
+        level: "protocol",
+        checkedAt: new Date().toISOString(),
+        modelExecutionVerified: false,
+      };
+      item.status = "ready";
+    } catch (error) {
+      item.error = error instanceof Error ? error.message : String(error);
+    }
+    item.checkedAt = Date.now();
+    return item;
+  }
+
+  // Called inside the admission/maintenance lock, before any prompt is admitted.
+  async #ensureInstallation(key: ProviderKey, signal: AbortSignal) {
+    const stamp = this.#installationStamps.get(key);
+    const provider = this.#discovered.get(key);
+    if (!this.#providers || !provider || stamp === undefined) return;
+    const index = this.#providers.findIndex((value) => value.key === key);
+    const item = this.#providers[index];
+    if (!item) return;
+    if (stamp === null) {
+      // Do not keep probing a temporarily missing installation on every status poll.
+      if (Date.now() - (item.checkedAt ?? 0) < 30_000) return;
+    } else if ((await installationStamp(provider)) === stamp) return;
+    if ([...this.#active.values()].some((active) => active.provider === key))
+      throw new Error("device_busy");
+    this.#providers[index] = await this.#inspectProvider(key, signal);
+  }
+
   async #inspectInventory(
     refresh = false,
     localTest = false,
@@ -762,88 +898,28 @@ export class DeviceHost {
   ): Promise<unknown> {
     if (this.#closed) throw new Error("device_stopping");
     if (this.#probing) return this.#probing;
-    if (this.#providers && (!refresh || this.#active.size))
-      return this.#inventory();
+    if (this.#providers && this.#active.size) return this.#inventory();
+    if (this.#providers && !refresh) {
+      if (
+        this.#maintenance ||
+        this.#selfTestRunning ||
+        this.#store.unresolved().length
+      )
+        return this.#inventory();
+      return this.#maintain(async () => {
+        const signal = this.#inspectionSignal();
+        for (const key of providerKeys)
+          await this.#ensureInstallation(key, signal);
+        return this.#inventory();
+      }, true);
+    }
     this.#probing = this.#maintain(
       async () => {
         await this.#cleanup();
-        const signal = AbortSignal.any([
-          this.#lifetime.signal,
-          AbortSignal.timeout(90_000),
-          ...(selfTestSignal ? [selfTestSignal] : []),
-        ]);
-        const found = await discoverProviders({
-          overrides: this.config.providers,
-          signal,
-        });
+        const signal = this.#inspectionSignal(selfTestSignal);
         const providers: InventoryProvider[] = [];
-        for (const provider of found) {
-          const item: InventoryProvider = {
-            key: provider.key,
-            displayName: provider.displayName,
-            status:
-              provider.status === "installed" ? "unavailable" : provider.status,
-            version: provider.version,
-            models: [],
-            checkedAt: Date.now(),
-          };
-          providers.push(item);
-          this.#discovered.set(provider.key, provider);
-          if (provider.status !== "installed") {
-            item.error = provider.reason;
-            await this.#adapters.get(provider.key)?.close();
-            this.#adapters.delete(provider.key);
-            this.#adapterKeys.delete(provider.key);
-            continue;
-          }
-          try {
-            const environment = providerEnvironment(
-              this.config.providers?.[provider.key],
-              process.env,
-              this.proxyDefaults,
-            );
-            const key = digest(
-              canonical({
-                executable: provider.executable,
-                home: provider.home,
-                environment,
-              }),
-            );
-            let adapter = this.#adapters.get(provider.key);
-            if (!adapter || this.#adapterKeys.get(provider.key) !== key) {
-              for (const [sessionKey, session] of this.#sessions)
-                if (session.provider === provider.key) {
-                  await session.adapter.close();
-                  this.#sessions.delete(sessionKey);
-                }
-              await adapter?.close();
-              adapter = this.providers.create(
-                provider,
-                {
-                  cwd: this.config.cwd,
-                  stateDir: this.config.stateDir,
-                  environment,
-                },
-                "inspection",
-              );
-              this.#adapters.set(provider.key, adapter);
-              this.#adapterKeys.set(provider.key, key);
-            }
-            const inspection = await adapter.inspect(signal);
-            item.inspection = inspection.inspection;
-            item.models = inspection.models;
-            item.capabilities = inspection.capabilities;
-            item.readiness = {
-              level: "protocol",
-              checkedAt: new Date().toISOString(),
-              modelExecutionVerified: false,
-            };
-            item.status = "ready";
-          } catch (error) {
-            item.error = error instanceof Error ? error.message : String(error);
-          }
-          item.checkedAt = Date.now();
-        }
+        for (const key of providerKeys)
+          providers.push(await this.#inspectProvider(key, signal));
         this.#providers = providers;
         return this.#inventory();
       },
@@ -1079,10 +1155,21 @@ export class DeviceHost {
                 prepared.sessionWait.fingerprint !== fingerprint
               )
                 throw new Error("execution_identity_conflict");
+              await this.#ensureInstallation(
+                input.provider,
+                this.#inspectionSignal(local?.signal),
+              );
+              this.#assertOpen();
+              local?.signal.throwIfAborted();
               const probeAdapter = this.#adapters.get(input.provider);
               const available = this.#providers?.find(
                 (item) => item.key === input.provider,
               );
+              if (
+                available?.status === "not_found" ||
+                available?.error === "provider_installation_changed"
+              )
+                throw new Error("provider_installation_unavailable");
               if (!probeAdapter || available?.status !== "ready")
                 throw new Error("provider_unavailable");
               if (input.model && !available.models.includes(input.model))

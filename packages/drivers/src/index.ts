@@ -45,7 +45,9 @@ export type {
   NativeInteractionResponse,
 } from "./execution.ts";
 export {
+  discoverProvider,
   discoverProviders,
+  installationStamp,
   providerKeys,
   type ProviderKey,
   type ProviderOverride,

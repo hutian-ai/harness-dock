@@ -456,6 +456,7 @@ export async function discoverCodexInstallation(options: {
     return {
       ...descriptor,
       status: "installed",
+      entrypoint: candidate.path,
       executable,
       desktopHost,
       source: candidate.source,

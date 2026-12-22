@@ -42,6 +42,7 @@ export async function discoverZcodeInstallation(options: {
   return {
     ...descriptor,
     status: "installed",
+    entrypoint: path,
     executable: await realpath(path),
     source: options.override?.executable ? "configured" : "app",
     candidates: [path],
