@@ -22,6 +22,7 @@ import {
   type DeviceExecutionCallbackResult,
 } from "@harness-dock/protocol";
 import { startHeartbeat } from "./heartbeat.ts";
+import { LocalPath } from "./lan.ts";
 import type { DeviceRequestHandler } from "./device-controller.ts";
 import {
   nodeSummary,
@@ -40,6 +41,8 @@ export interface ServerClientOptions {
   token: string;
   ca?: string;
   connectTimeoutMs?: number;
+  /** Set false to keep all device traffic on the server connection. */
+  lan?: boolean;
 }
 interface Connection {
   socket: WebSocket;
@@ -102,6 +105,10 @@ export class ServerPeer {
   }
   get daemonId(): string | undefined {
     return this.state.daemonId;
+  }
+  get route(): "lan" | "relay" | undefined {
+    if (!this.connected) return;
+    return this.owner.isDirect(this) ? "lan" : "relay";
   }
   summary(): DeviceNodeSummary {
     return { ...this.state, connected: this.connected };
@@ -167,6 +174,10 @@ export class ServerPeer {
 /** Outbound SDK for the standalone server. Secrets and node grants stay out of its snapshots. */
 export class ServerClient {
   private readonly nodes = new Map<string, ServerPeer>();
+  private readonly local = new Map<ServerPeer, LocalPath>();
+  isDirect(node: ServerPeer) {
+    return this.local.get(node)?.peer.connected === true;
+  }
   private readonly listeners = new Set<(node: DeviceNodeSummary) => void>();
   private readonly inbound = new DeviceInboundBudget();
   private readonly callbacks = new Map<
@@ -239,6 +250,8 @@ export class ServerClient {
       this.nodes.set(summary.nodeId, node);
     }
     if (!summary.connected || node.daemonId !== summary.daemonId) {
+      this.local.get(node)?.close();
+      this.local.delete(node);
       for (const callback of this.callbacks.values())
         if (callback.nodeId === summary.nodeId)
           callback.controller.abort(new DockError("device_connection_expired"));
@@ -421,15 +434,74 @@ export class ServerClient {
       throw new DockError("unsupported_device_method");
     record(params);
     rpcTimeout(timeoutMs);
-    return (await connection.transport.request(() =>
-      connection.rpc.timeout(timeoutMs + 1_000).request("node.request", {
-        nodeId: node.nodeId,
-        daemonId: node.daemonId,
-        method,
-        params,
-        timeoutMs,
-      }),
-    )) as T;
+    const daemonId = node.daemonId;
+    const current = () =>
+      this.connection === connection &&
+      node.connected &&
+      node.daemonId === daemonId &&
+      this.nodes.get(node.nodeId) === node;
+    const relay = (name: string, payload: object, timeout: number) =>
+      connection.transport.request(() =>
+        connection.rpc.timeout(timeout + 1_000).request("node.request", {
+          nodeId: node.nodeId,
+          daemonId,
+          method: name,
+          params: payload,
+          timeoutMs: timeout,
+        }),
+      );
+    const path = this.local.get(node);
+    if (path?.peer.connected) {
+      try {
+        return (await path.peer.request<unknown>(
+          method,
+          params,
+          timeoutMs,
+        )) as T;
+      } catch (error) {
+        // Only repeat pure reads after a transport loss. In particular execute,
+        // prepare, steer and approval decisions can have an unknown outcome.
+        if (
+          path.peer.connected ||
+          !current() ||
+          !["getExecution", "events", "collect"].includes(method)
+        )
+          throw error;
+        return (await relay(method, params, timeoutMs)) as T;
+      }
+    }
+    const probe =
+      this.options.lan !== false &&
+      daemonId &&
+      (!path || path.canProbe) &&
+      (method === "inventory" ||
+        (method === "collect" && record(params).mode === "manifest"));
+    const result = await relay(
+      method,
+      probe ? { ...params, dockLanProbe: 1 } : params,
+      timeoutMs,
+    );
+    if (
+      !probe ||
+      !daemonId ||
+      !result ||
+      typeof result !== "object" ||
+      !("dockLanV1" in result)
+    )
+      return result as T;
+    const { dockLanV1, ...value } = result;
+    if (current()) {
+      const local =
+        this.local.get(node) ??
+        new LocalPath(node.nodeId, (data, ctx) =>
+          node.callback(SERVER_CALLBACK_METHOD, data, ctx.daemonId, ctx.signal),
+        );
+      this.local.set(node, local);
+      await local.upgrade(daemonId, dockLanV1, (dockLanOffer) =>
+        relay("inventory", { dockLanOffer }, 2000),
+      );
+    }
+    return value as T;
   }
   /** Drop observation transport only. Reconnection does not repeat requests or decisions. */
   disconnect(): void {

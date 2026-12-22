@@ -22,6 +22,7 @@ import { serveControl } from "./local-control.ts";
 import { daemonEnvironment } from "./provider-environment.ts";
 import { discoverProxyDefaults } from "./provider-proxy.ts";
 import { DevicePower } from "./device-power.ts";
+import { DeviceLan } from "./lan.ts";
 
 /** Outbound connection recovery restores observation; it never replays requests. */
 export class DeviceConnection {
@@ -85,9 +86,20 @@ export class DeviceConnection {
         throw new Error("invalid_run_id");
       return params.runId;
     };
-    server.addMethod("inventory", (params) =>
-      this.host.inventory(params?.refresh === true),
+    const lan = new DeviceLan(
+      this.host.nodeId,
+      this.host.daemonId,
+      this.#inbound,
+      server,
+      transport.signal,
     );
+    server.addMethod("inventory", async (params) => {
+      if (params?.dockLanOffer) return lan.accept(params.dockLanOffer);
+      return lan.advertise(
+        await this.host.inventory(params?.refresh === true),
+        params?.dockLanProbe,
+      );
+    });
     server.addMethod("prepare", (params) => this.host.prepare(params));
     server.addMethod("execute", (params) => this.host.execute(params));
     server.addMethod("getExecution", (params) =>
@@ -103,11 +115,13 @@ export class DeviceConnection {
     server.addMethod("steer", (params) =>
       this.host.steer(runId(params), params.text),
     );
-    server.addMethod("collect", (params) => {
+    server.addMethod("collect", async (params) => {
       const id = runId(params);
-      return params.mode === undefined
-        ? this.host.collect(id)
-        : this.host.readOutputs(id, params);
+      if (params.mode === undefined) return this.host.collect(id);
+      const result = await this.host.readOutputs(id, params);
+      return params.mode === "manifest"
+        ? lan.advertise(result, params.dockLanProbe)
+        : result;
     });
     server.addMethod("release", (params) => this.host.release(runId(params)));
     server.addMethod("forgetSession", (params) => {
@@ -134,10 +148,12 @@ export class DeviceConnection {
     socket.on("open", () => {
       this.#attempts = 0;
       this.connectionError = undefined;
-      unbind = this.host.bind((method, params, timeoutMs = 30_000) =>
-        transport.request(() =>
-          client.timeout(timeoutMs).request(method, params),
-        ),
+      unbind = this.host.bind(
+        (method, params, timeoutMs = 30_000) =>
+          lan.callback(method, params, timeoutMs) ??
+          transport.request(() =>
+            client.timeout(timeoutMs).request(method, params),
+          ),
       );
       this.#heartbeat = heartbeat = setInterval(() => {
         if (!alive) socket.terminate();
