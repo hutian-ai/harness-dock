@@ -21,6 +21,7 @@ import {
   type DeviceExecutionCallback,
   type DeviceExecutionCallbackResult,
 } from "@harness-dock/protocol";
+import { startHeartbeat } from "./heartbeat.ts";
 import type { DeviceRequestHandler } from "./device-controller.ts";
 import {
   nodeSummary,
@@ -44,7 +45,6 @@ interface Connection {
   socket: WebSocket;
   rpc: JSONRPCServerAndClient;
   transport: DeviceTransport;
-  heartbeat: NodeJS.Timeout;
   serverId?: string;
   sequence: number;
 }
@@ -287,22 +287,15 @@ export class ServerClient {
       },
       { once: true },
     );
-    let alive = true;
     const connection: Connection = {
       socket,
       rpc,
       transport,
       sequence: -1,
-      heartbeat: setInterval(() => {
-        if (socket.readyState !== WebSocket.OPEN) return;
-        if (!alive) socket.terminate();
-        else {
-          alive = false;
-          socket.ping();
-        }
-      }, 10_000),
     };
-    connection.heartbeat.unref();
+    socket.once("upgrade", ({ socket: stream }) =>
+      startHeartbeat(socket, stream),
+    );
     this.connection = connection;
     server.addMethod("server.snapshot", (params) => {
       const snapshot = record(params);
@@ -381,9 +374,6 @@ export class ServerClient {
         .get(id.parse(call.callbackId))
         ?.controller.abort(new DockError("device_callback_expired"));
     });
-    socket.on("pong", () => {
-      alive = true;
-    });
     socket.on("message", (data) => {
       void transport
         .receive(data.toString(), (message) => rpc.receiveAndSend(message))
@@ -403,7 +393,6 @@ export class ServerClient {
       }
     });
     socket.on("close", () => {
-      clearInterval(connection.heartbeat);
       transport.close(new DockError("server_disconnected"));
       rpc.rejectAllPendingRequests(
         "server_disconnected: mutation outcome may be unknown; no automatic replay",

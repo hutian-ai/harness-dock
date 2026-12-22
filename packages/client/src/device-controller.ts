@@ -28,6 +28,7 @@ import {
   type DeviceRequestArgs,
   type DeviceRequestResult,
 } from "@harness-dock/protocol";
+import { startHeartbeat } from "./heartbeat.ts";
 
 /** A callback belongs to the authenticated connection that received it. */
 export interface DeviceRequestContext {
@@ -53,7 +54,6 @@ interface Connection {
   socket: WebSocket;
   rpc: JSONRPCServerAndClient;
   transport: DeviceTransport;
-  heartbeat: NodeJS.Timeout;
 }
 
 /** A paired node identity stays stable across transport reconnects. */
@@ -138,7 +138,12 @@ export class DevicePeer {
     });
   }
   /** Controller transport hook; application callers use request/onRequest. */
-  attach(socket: WebSocket, daemonId: string, changed: () => void): boolean {
+  attach(
+    socket: WebSocket,
+    daemonId: string,
+    changed: () => void,
+    stream?: IncomingMessage["socket"],
+  ): boolean {
     if (this.connection) return false;
     const server = new JSONRPCServer({ errorListener: () => {} });
     server.mapErrorToJSONRPCErrorResponse = (requestId, error: unknown) => ({
@@ -167,28 +172,17 @@ export class DevicePeer {
       },
       { once: true },
     );
-    let alive = true;
     const connection: Connection = {
       socket,
       daemonId,
       rpc,
       transport,
-      heartbeat: setInterval(() => {
-        if (!alive) socket.terminate();
-        else {
-          alive = false;
-          socket.ping();
-        }
-      }, 10_000),
     };
-    connection.heartbeat.unref();
+    startHeartbeat(socket, stream);
     this.connection = connection;
     this.lastDaemonId = daemonId;
     for (const [method, handler] of this.handlers)
       this.installHandler(method, handler);
-    socket.on("pong", () => {
-      alive = true;
-    });
     socket.on("message", (data) => {
       void transport
         .receive(data.toString(), (message) => rpc.receiveAndSend(message))
@@ -196,7 +190,6 @@ export class DevicePeer {
     });
     socket.on("error", () => {});
     socket.on("close", () => {
-      clearInterval(connection.heartbeat);
       transport.close();
       if (this.connection === connection) {
         this.connection = undefined;
@@ -290,6 +283,7 @@ export class DeviceController {
               }
             }
           },
+          request.socket,
         )
       )
         socket.close(1008);
