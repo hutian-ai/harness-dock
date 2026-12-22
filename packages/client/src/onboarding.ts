@@ -36,12 +36,14 @@ export async function loadClientOptions(
   }
   if (
     Object.keys(input).some(
-      (key) => !["clientId", "token", "endpoint", "caFile"].includes(key),
+      (key) =>
+        !["clientId", "token", "endpoint", "caFile", "lan"].includes(key),
     ) ||
     typeof input.endpoint !== "string" ||
     typeof input.token !== "string" ||
     input.token.length < 32 ||
-    (input.caFile !== undefined && typeof input.caFile !== "string")
+    (input.caFile !== undefined && typeof input.caFile !== "string") ||
+    (input.lan !== undefined && typeof input.lan !== "boolean")
   )
     throw new Error("invalid_client_file");
   id.parse(input.clientId);
@@ -50,6 +52,7 @@ export async function loadClientOptions(
     clientId: input.clientId as string,
     token: input.token,
     endpoint: input.endpoint,
+    ...(input.lan !== undefined ? { lan: input.lan } : {}),
     ...(input.caFile
       ? {
           ca: await readFile(

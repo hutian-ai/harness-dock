@@ -35,3 +35,4 @@ export function assertEndpoint(endpoint: string): void {
       "Use verified wss:// or loopback ws:// without credentials, query or path",
     );
 }
+export * from "./lan.ts";
