@@ -3,6 +3,7 @@ import { ZcodeHost, type ZcodeHostEnvironment } from "./zcode.ts";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { CodexHost, type CodexHostEnvironment } from "./codex-host.ts";
+import { codexToolSearchModels } from "./codex-environment.ts";
 import type { CodexInspection } from "./codex.ts";
 import { DshHost, type DshHostEnvironment, type DshInspection } from "./dsh.ts";
 import type { DiscoveredProvider } from "./discovery.ts";
@@ -31,6 +32,7 @@ export interface ProviderCapabilities {
 }
 export interface ProviderInspection {
   models: string[];
+  nativeToolSearchModels?: string[];
   inspection: unknown;
   capabilities: ProviderCapabilities;
 }
@@ -370,17 +372,21 @@ export function createProviderAdapter(
   });
   return {
     async inspect(signal) {
-      inspection = await options.codex.inspect(
-        environment({
-          sessionKey: "probe",
-          workdir: options.cwd,
-          skillDirectory: "",
-          config: {},
-        })!,
-        signal,
-      );
+      const probe = environment({
+        sessionKey: "probe",
+        workdir: options.cwd,
+        skillDirectory: "",
+        config: {},
+      });
+      inspection = await options.codex.inspect(probe, signal);
+      const models = inspection.models.map((model) => model.id);
       return {
-        models: inspection.models.map((model) => model.id),
+        models,
+        nativeToolSearchModels: await codexToolSearchModels(
+          probe,
+          models,
+          signal,
+        ),
         inspection,
         capabilities: {
           protocol: "acp",

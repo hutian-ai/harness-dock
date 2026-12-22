@@ -11,7 +11,6 @@ import {
   startStartupSpan,
   type ProviderAdapters,
   type ProviderAdapter,
-  type ProviderCapabilities,
   type McpInvocation,
   type DiscoveredProvider,
   type ProviderKey,
@@ -22,6 +21,7 @@ import type { DeviceConfig } from "./config.ts";
 import { readDeviceMcpServers } from "./device-mcp.ts";
 import type {
   DeviceInventory,
+  DeviceProviderCapabilities,
   DeviceExecuteInput as PublicExecuteInput,
 } from "@harness-dock/protocol";
 import { providerEnvironment } from "./provider-environment.ts";
@@ -82,7 +82,7 @@ interface InventoryProvider {
     checkedAt: string;
     modelExecutionVerified: false;
   };
-  capabilities?: ProviderCapabilities;
+  capabilities?: DeviceProviderCapabilities;
   checkedAt?: number;
 }
 const object = (value: unknown): Record<string, unknown> => {
@@ -120,6 +120,8 @@ function canonical(value: unknown): string {
       .join(",")}}`;
   return JSON.stringify(value);
 }
+const defaultToolLimit = 100;
+const nativeToolLimit = 512;
 function executionInput(value: unknown): DeviceExecuteInput {
   const input = object(value);
   for (const key of Object.keys(input))
@@ -160,7 +162,10 @@ function executionInput(value: unknown): DeviceExecuteInput {
     identity(tools.name);
     if (
       !Array.isArray(tools.definitions) ||
-      tools.definitions.length > 100 ||
+      tools.definitions.length >
+        (input.provider === "codex" && input.model
+          ? nativeToolLimit
+          : defaultToolLimit) ||
       JSON.stringify(tools).length > 1_000_000
     )
       throw new Error("invalid_tools");
@@ -861,7 +866,17 @@ export class DeviceHost {
       }
       item.inspection = inspection.inspection;
       item.models = inspection.models;
-      item.capabilities = inspection.capabilities;
+      item.capabilities = {
+        ...inspection.capabilities,
+        ...(key === "codex" && inspection.nativeToolSearchModels?.length
+          ? {
+              nativeToolSearch: {
+                models: inspection.nativeToolSearchModels,
+                maxDefinitions: nativeToolLimit,
+              },
+            }
+          : {}),
+      };
       item.readiness = {
         level: "protocol",
         checkedAt: new Date().toISOString(),
@@ -1175,6 +1190,15 @@ export class DeviceHost {
                 throw new Error("provider_unavailable");
               if (input.model && !available.models.includes(input.model))
                 throw new Error("model_unavailable");
+              if (
+                input.tools &&
+                input.tools.definitions.length > defaultToolLimit &&
+                (!input.model ||
+                  !available.capabilities?.nativeToolSearch?.models.includes(
+                    input.model,
+                  ))
+              )
+                throw new Error("invalid_tools");
               if (
                 input.attachments?.length &&
                 available.capabilities?.promptCapabilities?.image !== true

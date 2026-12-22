@@ -54,6 +54,52 @@ const command = (
     maxOutputCharacters,
   });
 
+// ACP model/list gives us selectable IDs, but omits supports_search_tool.
+// Ask the same installation for its effective catalog. Never advertise a
+// bundled model which is unavailable to this account or expose raw metadata.
+export async function codexToolSearchModels(
+  config: CodexExecutionConfig,
+  models: readonly string[],
+  signal: AbortSignal,
+): Promise<string[]> {
+  if (!config.codexBin || !models.length) return [];
+  try {
+    const result = await runBoundedCommand(
+      config.codexBin,
+      ["debug", "models"],
+      {
+        cwd: config.cwd,
+        env: {
+          ...baseEnv(),
+          ...config.environment,
+          CODEX_HOME: config.codexHome,
+        },
+        signal,
+        timeoutMs: 3000,
+        maxOutputCharacters: 4 * 1024 * 1024,
+      },
+    );
+    if (result.exitCode !== 0) return [];
+    const catalog = JSON.parse(result.stdout);
+    if (!Array.isArray(catalog.models)) return [];
+    const supported = new Set(
+      catalog.models
+        .filter(
+          (model: unknown) =>
+            model &&
+            typeof model === "object" &&
+            "supports_search_tool" in model &&
+            model.supports_search_tool === true,
+        )
+        .map((model: { slug?: string }) => model.slug),
+    );
+    return models.filter((id) => supported.has(id));
+  } catch {
+    signal.throwIfAborted();
+    return [];
+  }
+}
+
 /** Only process metadata is enumerated. Other processes' arguments/environment are not read. */
 export function parseCodexProcesses(text: string): Process[] {
   return text.split("\n").flatMap((line) => {

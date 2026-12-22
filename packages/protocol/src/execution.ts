@@ -51,6 +51,8 @@ export type DeviceExecutionState =
   "running" | "completed" | "cancelled" | "failed" | "unknown";
 export interface DeviceProviderCapabilities {
   protocol: "acp";
+  /** Only listed, explicitly selected models accept larger MCP catalogs. */
+  nativeToolSearch?: { models: string[]; maxDefinitions: number };
   /** Actual ACP initialization; absent means image input is unavailable. */
   promptCapabilities?: { image: boolean };
   sessionResume: "native" | "unsupported";
