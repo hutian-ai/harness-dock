@@ -143,8 +143,8 @@ test("DSH inspection reads opaque native models, effort and ACP capabilities wit
   try {
     const value = await f.host.inspect(f.environment, f.controller.signal);
     assert.deepEqual(value.models, [
-      { id: model, efforts: ["high"] },
-      { id: otherModel, efforts: [] },
+      { id: model, efforts: ["high"], defaultEffort: "high" },
+      { id: otherModel, efforts: ["low"], defaultEffort: "low" },
     ]);
     assert.equal(value.currentModelId, model);
     assert.equal(value.sessionResume, true);
@@ -164,10 +164,10 @@ test("DSH inspection reads opaque native models, effort and ACP capabilities wit
       false,
     );
     assert.deepEqual(
-      (await f.requests()).filter(
-        (request) => request.method === "session/set_config_option",
-      ),
-      [],
+      (await f.requests())
+        .filter((request) => request.method === "session/set_config_option")
+        .map(({ params }) => [params.configId, params.value]),
+      [["model", otherModel]],
     );
     assert.equal(
       await readFile(join(f.home, "cordis.patch.yml"), "utf8"),

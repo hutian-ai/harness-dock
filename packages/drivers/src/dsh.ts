@@ -209,6 +209,20 @@ function choices(value: unknown): string[] {
     return typeof row.value === "string" ? [row.value] : choices(row.options);
   });
 }
+function modelEfforts(options: Record<string, unknown>[]) {
+  const setting = options.find((option) => option.id === "reasoning_effort");
+  // An empty ACP value means "provider default", not a selectable effort.
+  const efforts = [...new Set(choices(setting?.options))].filter(
+    (id) => id.trim() && id.length <= 100 && !/[\u0000-\u001f]/u.test(id),
+  );
+  const current = setting?.currentValue;
+  return {
+    efforts,
+    ...(typeof current === "string" && efforts.includes(current)
+      ? { defaultEffort: current }
+      : {}),
+  };
+}
 function inspection(
   configOptions: unknown,
   initialization: AcpInitialization,
@@ -232,9 +246,6 @@ function inspection(
     typeof model.currentValue !== "string"
   )
     throw new Error("dsh_inspection_invalid");
-  const efforts = choices(
-    options.find((option) => option.id === "reasoning_effort")?.options,
-  );
   const capabilities = object(initialization.result.agentCapabilities);
   const resume = object(capabilities.sessionCapabilities).resume;
   const models = choices(model.options);
@@ -255,10 +266,9 @@ function inspection(
     mcpCapabilities: {
       http: object(capabilities.mcpCapabilities).http === true,
     },
-    // Effort choices are exact-model dependent; only the selected route owns this list.
     models: [...new Set(models)].map((id) => ({
       id,
-      efforts: id === model.currentValue ? efforts : [],
+      ...(id === model.currentValue ? modelEfforts(options) : { efforts: [] }),
     })),
   };
 }
@@ -274,6 +284,30 @@ export class DshHost<TDelivery = unknown> extends AcpSessionHost<
       prepare: prepareDshEnvironment,
       runtime: runtimeFactory,
       inspect: inspection,
+      async inspectModelOptions(snapshot, select, signal) {
+        // dsh returns dependent choices only for the selected route. Read
+        // each reply in order, preserving the original session/new defaults.
+        for (const model of snapshot.models) {
+          if (model.id === snapshot.currentModelId) continue;
+          signal.throwIfAborted();
+          try {
+            const raw = await select(model.id);
+            if (
+              !Array.isArray(raw) ||
+              Buffer.byteLength(JSON.stringify(raw)) > MAX_OBSERVATION_BYTES
+            )
+              continue;
+            const options = raw.map(object);
+            if (
+              options.find((o) => o.id === "model")?.currentValue === model.id
+            )
+              Object.assign(model, modelEfforts(options));
+          } catch {
+            // A stale or unavailable route must not invalidate the others.
+            signal.throwIfAborted();
+          }
+        }
+      },
       async confirmedMessageId(environment, sessionId) {
         try {
           return await readFile(

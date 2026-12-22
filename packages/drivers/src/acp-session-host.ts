@@ -24,7 +24,7 @@ import {
 
 export interface AcpInspection {
   promptCapabilities?: { image: boolean };
-  models: { id: string; efforts: string[] }[];
+  models: { id: string; efforts: string[]; defaultEffort?: string }[];
   currentModelId?: string;
   configOptions: unknown[];
   sessionResume: boolean;
@@ -45,6 +45,11 @@ export interface AcpHostDialect<E extends AcpHostEnvironment> {
     observers?: Pick<AcpRuntimeOptions, "onAcpMessage">,
   ) => ReturnType<typeof createAcpRuntime>;
   inspect(options: unknown, initialization: AcpInitialization): AcpInspection;
+  inspectModelOptions?(
+    inspection: AcpInspection,
+    select: (id: string) => Promise<unknown>,
+    signal: AbortSignal,
+  ): Promise<void>;
   effortKey?: string;
   finalMessage?: "last-on-end-turn";
   confirmedMessageId?(
@@ -162,12 +167,27 @@ export class AcpSessionHost<E extends AcpHostEnvironment, TDelivery = unknown> {
       });
       signal.throwIfAborted();
       const status = await runtime.getStatus({ handle, signal });
-      // Model selection is a native write, not a discovery operation. Only
-      // the selected model advertises its effort choices in this response.
-      return this.dialect.inspect(
+      const inspection = this.dialect.inspect(
         status.details?.configOptions,
         initialization,
       );
+      // Only this disposable capability-probe session may change selection.
+      // Never dispatch a prompt or touch the retained execution runtime.
+      await this.dialect.inspectModelOptions?.(
+        inspection,
+        async (value) =>
+          (
+            await runtime.setConfigOption({
+              handle,
+              key: "model",
+              value,
+              signal,
+              retainConnection: true,
+            })
+          ).configOptions,
+        signal,
+      );
+      return inspection;
     } finally {
       signal.removeEventListener("abort", abort);
       await runtime.shutdown();
