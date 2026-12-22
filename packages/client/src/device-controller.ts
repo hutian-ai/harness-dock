@@ -23,6 +23,8 @@ import {
   type DeviceNodeSummary,
   type DeviceTransportLimits,
   type DeviceMethod,
+  type OutputRead,
+  type OutputReadResult,
   type DeviceRequestArgs,
   type DeviceRequestResult,
 } from "@harness-dock/protocol";
@@ -81,6 +83,11 @@ export class DevicePeer {
       connected: this.connected,
     };
   }
+  request<R extends OutputRead>(
+    method: "collect",
+    params: { runId: string } & R,
+    timeoutMs?: number,
+  ): Promise<OutputReadResult<R>>;
   request<M extends DeviceMethod>(
     method: M,
     ...args: DeviceRequestArgs<M>

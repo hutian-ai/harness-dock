@@ -14,6 +14,8 @@ import {
   id,
   type DeviceNodeSummary,
   type DeviceMethod,
+  type OutputRead,
+  type OutputReadResult,
   type DeviceRequestArgs,
   type DeviceRequestResult,
   type DeviceExecutionCallback,
@@ -104,6 +106,11 @@ export class ServerPeer {
   summary(): DeviceNodeSummary {
     return { ...this.state, connected: this.connected };
   }
+  request<R extends OutputRead>(
+    method: "collect",
+    params: { runId: string } & R,
+    timeoutMs?: number,
+  ): Promise<OutputReadResult<R>>;
   request<M extends DeviceMethod>(
     method: M,
     ...args: DeviceRequestArgs<M>

@@ -103,7 +103,12 @@ export class DeviceConnection {
     server.addMethod("steer", (params) =>
       this.host.steer(runId(params), params.text),
     );
-    server.addMethod("collect", (params) => this.host.collect(runId(params)));
+    server.addMethod("collect", (params) => {
+      const id = runId(params);
+      return params.mode === undefined
+        ? this.host.collect(id)
+        : this.host.readOutputs(id, params);
+    });
     server.addMethod("release", (params) => this.host.release(runId(params)));
     server.addMethod("forgetSession", (params) => {
       if (typeof params?.sessionKey !== "string")

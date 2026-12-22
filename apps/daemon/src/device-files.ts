@@ -1,3 +1,5 @@
+import type { OutputChunk, OutputManifest } from "@harness-dock/protocol";
+import type { FileHandle } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import {
@@ -227,13 +229,133 @@ export async function prepareDirectories(
     throw error;
   }
 }
+const OUTPUT_CHUNK = 2 * 1024 * 1024;
+async function readRange(file: FileHandle, offset: number, length: number) {
+  const bytes = Buffer.alloc(length);
+  let count = 0;
+  while (count < length) {
+    const { bytesRead } = await file.read(
+      bytes,
+      count,
+      length - count,
+      offset + count,
+    );
+    if (!bytesRead) throw new Error("output_changed");
+    count += bytesRead;
+  }
+  return bytes;
+}
+
+// Keep the existing bounded whole-directory operation for older clients and skill verification.
 export async function collectFiles(
   stateDir: string,
   directory: string,
   identity?: { dev: number; ino: number },
 ): Promise<DeviceOutput[]> {
   const result: DeviceOutput[] = [];
+  await visitOutputs(
+    stateDir,
+    directory,
+    identity,
+    MAX_TOTAL,
+    async (file, path, size) => {
+      if (size > MAX_FILE) throw new Error("file_limits_exceeded");
+      const content = await readRange(file, 0, size);
+      result.push({
+        reference: path,
+        name: basename(path),
+        sha256: createHash("sha256").update(content).digest("hex"),
+        contentBase64: content.toString("base64"),
+      });
+    },
+  );
+  return result;
+}
+
+export async function readOutputFiles(
+  stateDir: string,
+  directory: string,
+  identity: { dev: number; ino: number } | undefined,
+  request: unknown,
+  maxBytes: number,
+): Promise<OutputManifest | OutputChunk> {
+  if (!request || typeof request !== "object" || !("mode" in request))
+    throw new Error("invalid_output_request");
+  if (request.mode === "manifest") {
+    const files: OutputManifest["files"] = [];
+    await visitOutputs(
+      stateDir,
+      directory,
+      identity,
+      maxBytes,
+      async (file, reference, size) => {
+        const hash = createHash("sha256");
+        for (let offset = 0; offset < size; offset += OUTPUT_CHUNK)
+          hash.update(
+            await readRange(
+              file,
+              offset,
+              Math.min(size - offset, OUTPUT_CHUNK),
+            ),
+          );
+        files.push({
+          reference,
+          name: basename(reference),
+          size,
+          sha256: hash.digest("hex"),
+        });
+      },
+    );
+    return { files };
+  }
+  if (
+    request.mode !== "chunk" ||
+    !("reference" in request) ||
+    typeof request.reference !== "string" ||
+    !("offset" in request) ||
+    typeof request.offset !== "number" ||
+    !Number.isSafeInteger(request.offset) ||
+    request.offset < 0
+  )
+    throw new Error("invalid_output_request");
+  const { reference, offset } = request;
+  // Match an enumerated regular file. Never resolve client-supplied paths.
+  let chunk: OutputChunk | undefined;
+  await visitOutputs(
+    stateDir,
+    directory,
+    identity,
+    maxBytes,
+    async (file, path, size) => {
+      if (offset >= size) throw new Error("invalid_output_offset");
+      const data = await readRange(
+        file,
+        offset,
+        Math.min(OUTPUT_CHUNK, size - offset),
+      );
+      chunk = {
+        reference: path,
+        offset,
+        size,
+        contentBase64: data.toString("base64"),
+      };
+    },
+    reference,
+  );
+  if (!chunk) throw new Error("output_not_found");
+  return chunk;
+}
+
+async function visitOutputs(
+  stateDir: string,
+  directory: string,
+  identity: { dev: number; ino: number } | undefined,
+  maxBytes: number,
+  read: (file: FileHandle, path: string, size: number) => Promise<void>,
+  selection?: string,
+) {
   let total = 0,
+    files = 0,
     visited = 0;
   const root = resolve(directory);
   const verifyRoot = await checkedDirectories(stateDir, root);
@@ -259,7 +381,14 @@ export async function collectFiles(
       }
       if (!entry.isFile()) throw new Error("unsafe_output_path");
       await verifyFolder();
+      // Apply the same directory budget even when fetching just one range.
       const expected = await lstat(path);
+      if (!expected.isFile() || expected.nlink !== 1)
+        throw new Error("unsafe_output_path");
+      total += expected.size;
+      if (total > maxBytes || ++files > MAX_FILES)
+        throw new Error("file_limits_exceeded");
+      if (selection !== undefined && path !== selection) continue;
       const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
         const stat = await file.stat();
@@ -270,40 +399,16 @@ export async function collectFiles(
           stat.ino !== expected.ino
         )
           throw new Error("unsafe_output_path");
-        if (
-          stat.size > MAX_FILE ||
-          total + stat.size > MAX_TOTAL ||
-          result.length >= MAX_FILES
-        )
-          throw new Error("file_limits_exceeded");
-        const bytes = Buffer.alloc(stat.size + 1);
-        let count = 0;
-        while (count < bytes.length) {
-          const read = await file.read(
-            bytes,
-            count,
-            bytes.length - count,
-            count,
-          );
-          if (!read.bytesRead) break;
-          count += read.bytesRead;
-        }
+        if (stat.size !== expected.size) throw new Error("output_changed");
+        await read(file, path, stat.size);
         const after = await file.stat();
         if (
-          count !== stat.size ||
           after.size !== stat.size ||
-          after.mtimeMs !== stat.mtimeMs
+          after.mtimeMs !== stat.mtimeMs ||
+          after.nlink !== 1
         )
           throw new Error("output_changed");
         await verifyFolder();
-        const content = bytes.subarray(0, count);
-        total += count;
-        result.push({
-          reference: path,
-          name: basename(path),
-          sha256: createHash("sha256").update(content).digest("hex"),
-          contentBase64: content.toString("base64"),
-        });
       } finally {
         await file.close();
       }
@@ -312,7 +417,6 @@ export async function collectFiles(
   }
   await visit(root, 0);
   await verifyRoot();
-  return result;
 }
 export async function releaseDirectories(
   stateDir: string,

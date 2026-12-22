@@ -38,6 +38,11 @@ export type {
   DeviceToolResult,
   DeviceFile,
   DeviceOutput,
+  OutputRead,
+  OutputReadResult,
+  OutputEntry,
+  OutputManifest,
+  OutputChunk,
   DevicePreparedDirectories,
 } from "@harness-dock/protocol";
 export { DockError } from "@harness-dock/protocol";

@@ -99,6 +99,25 @@ export interface DeviceFile {
   contentBase64: string;
   executable?: boolean;
 }
+/** Optional modes of collect. Legacy daemons ignore mode and return the bounded array. */
+export type OutputRead =
+  { mode: "manifest" } | { mode: "chunk"; reference: string; offset: number };
+export type OutputEntry = {
+  reference: string;
+  name: string;
+  sha256: string;
+  size: number;
+};
+export type OutputManifest = { files: OutputEntry[] };
+export type OutputChunk = {
+  reference: string;
+  offset: number;
+  size: number;
+  contentBase64: string;
+};
+export type OutputReadResult<R extends OutputRead> =
+  | DeviceOutput[]
+  | (R extends { mode: "manifest" } ? OutputManifest : OutputChunk);
 export interface DeviceOutput {
   reference: string;
   name: string;
@@ -255,7 +274,7 @@ export interface DeviceRequestMap {
     params: { runId: string; text: string };
     result: "accepted" | "rejected" | "unknown";
   };
-  collect: { params: { runId: string }; result: DeviceOutput[] };
+  collect: { params: { runId: string; mode?: never }; result: DeviceOutput[] };
   release: { params: { runId: string }; result: null };
   forgetSession: {
     params: { sessionKey: string };

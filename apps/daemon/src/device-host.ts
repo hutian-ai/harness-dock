@@ -28,6 +28,7 @@ import { providerEnvironment } from "./provider-environment.ts";
 import { resolveProviderProxy, type ProxyDefaults } from "./provider-proxy.ts";
 import {
   collectFiles,
+  readOutputFiles,
   digest,
   prepareDirectories,
   releaseDirectories,
@@ -1596,19 +1597,34 @@ export class DeviceHost {
       return result ? { provider: record.provider, result } : null;
     });
   }
+  #outputLocation(runId: string) {
+    if (this.#active.has(runId)) throw new Error("busy");
+    const prepared = this.#store.preparation(identity(runId));
+    if (!prepared || prepared.released)
+      throw new Error("preparation_not_found");
+    const dir = prepared.directories;
+    return [
+      dir.workspaceOutput ? dir.workdir : this.config.stateDir,
+      dir.outputDirectory,
+      dir.workspaceOutput,
+    ] as const;
+  }
   async collect(runId: string) {
-    return this.#maintain(async () => {
-      if (this.#active.has(runId)) throw new Error("busy");
-      const prepared = this.#store.preparation(identity(runId));
-      if (!prepared || prepared.released)
-        throw new Error("preparation_not_found");
-      return collectFiles(
-        prepared.directories.workspaceOutput
-          ? prepared.directories.workdir
-          : this.config.stateDir,
-        prepared.directories.outputDirectory,
-        prepared.directories.workspaceOutput,
-      );
+    return this.#maintain(
+      () => collectFiles(...this.#outputLocation(runId)),
+      true,
+    );
+  }
+  async readOutputs(runId: string, request: unknown) {
+    return this.#maintain(() => {
+      const location = this.#outputLocation(runId);
+      const execution = this.#store.get(runId);
+      if (
+        !execution ||
+        !["completed", "failed", "cancelled"].includes(execution.state)
+      )
+        throw new Error("execution_unconfirmed");
+      return readOutputFiles(...location, request, this.#limits.maxStateBytes);
     }, true);
   }
   async release(runId: string) {
