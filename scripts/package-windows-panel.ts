@@ -69,7 +69,8 @@ execaSync(
     "deploy",
     "--prod",
     "--config.node-linker=hoisted",
-    ...(values.debug ? ["--prefer-offline", "--no-optional"] : []),
+    // ZCode's keyring binding is a platform-specific optional dependency.
+    ...(values.debug ? ["--prefer-offline"] : []),
     daemon,
   ],
   { stdio: "inherit" },
@@ -168,7 +169,7 @@ await cp(
 );
 await writeFile(
   join(output, "README.txt"),
-  `界舟 · Harness Dock ${version} — Windows x64 本地候选\n\n双击 HarnessDock.exe，在概览粘贴设备邀请或选择服务器配对文件，核对服务器和本机执行目录后连接。\n请保持 resources 与程序在同一目录；需要 Microsoft Visual C++ x64 运行库。\n运行时与后台随包提供，原生 Codex/dsh 仍需自行安装和配置。关闭窗口或退出界面保留独立后台；停止连接在概览中操作。\n后台升级或回滚成功后，界舟会清理已验证且不再使用的旧版本。当前版、回滚版和仍在使用的运行时会保留。\n登录自启、链接协议注册和单实例激活尚未提供。依赖许可位于 resources，离线帮助为 resources/ConnectionHelp.html。\n本地候选未经代码签名，不自动安装或发布。\n`,
+  `界舟 · Harness Dock ${version} — Windows x64 本地候选\n\n双击 HarnessDock.exe，在概览粘贴设备邀请或选择服务器配对文件，核对服务器和本机执行目录后连接。\n请保持 resources 与程序在同一目录；需要 Microsoft Visual C++ x64 运行库。\n运行时与后台随包提供，请自行安装和配置所需的 Codex、dsh 或 ZCode。ZCode 为实验适配，使用当前 Windows 用户已登录的桌面版。在 ZCode 详情中点击“测试响应”会使用当前模型额度。关闭窗口或退出界面保留独立后台；停止连接在概览中操作。\n后台升级或回滚成功后，界舟会清理已验证且不再使用的旧版本。当前版、回滚版和仍在使用的运行时会保留。\n登录自启、链接协议注册和单实例激活尚未提供。依赖许可位于 resources，离线帮助为 resources/ConnectionHelp.html。\n本地候选未经代码签名，不自动安装或发布。\n`,
 );
 const sha256 = createHash("sha256")
   .update(await readFile(join(output, "HarnessDock.exe")))

@@ -288,7 +288,7 @@ async function panelProviders(
     acceptanceCommand:
       provider.key === "dsh"
         ? "pnpm accept:dsh"
-        : nodeId
+        : provider.key === "codex" && nodeId
           ? `pnpm client test /private/client.json --node-id ${nodeId}`
           : undefined,
     acceptanceDescription: selfTestProfiles[provider.key].acceptanceDescription,
@@ -757,7 +757,7 @@ async function runNativePanelOperation(
         options.operation === "test" ? "self-test" : "self-test-status",
         {
           id: options.testId,
-          ...(options.provider === "dsh" ? { provider: options.provider } : {}),
+          provider: options.provider,
         },
       );
     } catch (error) {
