@@ -622,6 +622,7 @@ export async function forgetSessionDirectories(
     ["sessions", key],
     ["providers", "codex", key],
     ["providers", "dsh", key],
+    ["providers", "zcode", key],
   ])
     await removeManagedDirectory(stateDir, join(stateDir, ...parts));
 }

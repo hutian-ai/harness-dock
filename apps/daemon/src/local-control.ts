@@ -77,18 +77,14 @@ const selfTestRequest = (value: unknown): Required<SelfTestRequest> => {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("invalid_self_test_request");
   const input = value as Record<string, unknown>;
+  const provider = selfTestProvider(input.provider);
   if (
     Object.keys(input).some((key) => key !== "id" && key !== "provider") ||
     !id.safeParse(input.id).success ||
-    (input.provider !== undefined &&
-      input.provider !== "codex" &&
-      input.provider !== "dsh")
+    !provider
   )
     throw new Error("invalid_self_test_request");
-  return {
-    id: input.id as string,
-    provider: (input.provider as SelfTestProvider | undefined) ?? "codex",
-  };
+  return { id: input.id as string, provider };
 };
 const recoveryRequest = (value: unknown): { id: string } => {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -98,7 +94,7 @@ const recoveryRequest = (value: unknown): { id: string } => {
     throw new Error("invalid_local_control_request");
   return { id: input.id as string };
 };
-const responseProvider = (value: unknown): SelfTestProvider | undefined =>
+const selfTestProvider = (value: unknown): SelfTestProvider | undefined =>
   value === undefined
     ? "codex"
     : value === "codex" || value === "dsh" || value === "zcode"
@@ -503,10 +499,7 @@ export async function control(
       ? concurrencyPolicySchema.parse(params)
       : undefined;
   const input = test
-    ? JSON.stringify({
-        id: test.id,
-        ...(test.provider === "dsh" ? { provider: test.provider } : {}),
-      })
+    ? JSON.stringify(test.provider === "codex" ? { id: test.id } : test)
     : recovery
       ? JSON.stringify({ id: recovery.id })
       : power
@@ -576,14 +569,14 @@ export async function control(
             if (
               method === "self-test" &&
               (result.selfTest?.id !== test?.id ||
-                responseProvider(result.selfTest?.provider) !== test?.provider)
+                selfTestProvider(result.selfTest?.provider) !== test?.provider)
             )
               throw new Error("local_control_self_test_mismatch");
             if (
               method === "self-test-status" &&
               (result.selfTestReceipt?.id !== test?.id ||
                 typeof result.selfTestReceipt?.found !== "boolean" ||
-                responseProvider(result.selfTestReceipt?.provider) !==
+                selfTestProvider(result.selfTestReceipt?.provider) !==
                   test?.provider)
             )
               throw new Error("local_control_self_test_receipt_mismatch");

@@ -32,6 +32,7 @@ export const nativePathVariables = [
   "CODEX_HOME",
   "CODEX_CLI_PATH",
   "DSH_HOME",
+  "ZCODE_HOME",
   "NVM_DIR",
 ] as const;
 export function launchAgent(

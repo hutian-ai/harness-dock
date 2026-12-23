@@ -62,6 +62,16 @@ pub(super) fn diagnostic_copy(key: &str) -> Option<DiagnosticCopy> {
             "已检测到",
             "如需使用 DeepSeek Harness，请先完成原生安装和登录，再刷新。",
         ),
+        "zcode_installation" => (
+            "ZCode 安装",
+            "已检测到",
+            "请安装并登录 ZCode 桌面版。自定义安装时，请在设备配置中指定 resources/glm/zcode.cjs 的完整路径。",
+        ),
+        "zcode_proxy" => (
+            "ZCode 网络配置",
+            "已读取",
+            "未确认后台采用的网络配置，请检查 ZCode 的网络和代理设置。",
+        ),
         "codex_proxy" => (
             "Codex 网络配置",
             "已读取",

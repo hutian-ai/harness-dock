@@ -207,7 +207,7 @@ export class DeviceHost {
   readonly #lifetime = new AbortController();
   readonly #adapters = new Map<ProviderKey, ProviderAdapter>();
   readonly #adapterKeys = new Map<ProviderKey, string>();
-  // A null stamp means a previously usable installation is being replaced.
+  // A null stamp schedules a rate-limited recheck of a missing installation.
   readonly #installationStamps = new Map<ProviderKey, string | null>();
   #providers?: InventoryProvider[];
   #probing?: Promise<unknown>;
@@ -483,7 +483,7 @@ export class DeviceHost {
     return {
       id,
       found: test.status?.id === id || stored?.provider === provider,
-      ...(provider === "dsh" ? { provider } : {}),
+      ...(provider === "codex" ? {} : { provider }),
     };
   }
   startSelfTest(id: string, provider: ProviderKey = "codex"): SelfTestSnapshot {
@@ -572,14 +572,14 @@ export class DeviceHost {
           provider.capabilities?.exactFinalAnswer !== true)
       )
         return { state: "failed", code: "self_test_provider_unavailable" };
+      const inspection = object(provider.inspection);
       model =
-        selectedProvider === "dsh" &&
-        typeof object(provider.inspection).currentModelId === "string"
-          ? String(object(provider.inspection).currentModelId)
+        selectedProvider !== "codex" &&
+        typeof inspection.currentModelId === "string"
+          ? inspection.currentModelId
           : provider.models[0];
       if (!model || !provider.models.includes(model))
         return { state: "failed", code: "self_test_model_unavailable" };
-      const inspection = object(provider.inspection);
       if (
         selectedProvider === "codex" &&
         (!Array.isArray(inspection.permissionModes) ||
@@ -649,11 +649,11 @@ export class DeviceHost {
         .join("\n")
         .trim();
       const completion =
-        selectedProvider === "dsh"
-          ? typeof result.sessionId === "string" &&
-            result.stopReason === "end_turn"
-          : typeof result.threadId === "string" &&
-            typeof result.turnId === "string";
+        selectedProvider === "codex"
+          ? typeof result.threadId === "string" &&
+            typeof result.turnId === "string"
+          : typeof result.sessionId === "string" &&
+            result.stopReason === "end_turn";
       if (text !== marker || !completion)
         return { state: "failed", model, code: "self_test_answer_mismatch" };
       return { state: "passed", model };
@@ -816,7 +816,12 @@ export class DeviceHost {
     };
     this.#discovered.set(key, provider);
     if (provider.status !== "installed") {
-      if (this.#installationStamps.has(key))
+      // ZCode discovery only checks fixed files. Pick up a first install without
+      // polling shell or package-manager probes for other absent Harnesses.
+      if (
+        (key === "zcode" && provider.status === "not_found") ||
+        this.#installationStamps.has(key)
+      )
         this.#installationStamps.set(key, null);
       item.error = provider.reason;
       await this.#discardAdapters(key);

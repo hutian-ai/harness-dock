@@ -44,7 +44,7 @@ export async function deviceDiagnostics(
           : process.platform === "win32" && process.arch === "x64"
             ? "unknown"
             : "fail",
-      detail: `${process.platform}/${process.arch}; macOS arm64 is supported; Windows x64 CLI/Codex/dsh is an experimental source candidate requiring native acceptance.`,
+      detail: `${process.platform}/${process.arch}; macOS arm64 is supported; Windows x64 includes experimental ZCode discovery alongside Codex and dsh.`,
     });
     checks.push({
       check: "workdir",
