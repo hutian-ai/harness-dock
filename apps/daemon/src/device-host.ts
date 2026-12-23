@@ -186,7 +186,6 @@ type ActiveExecution = {
   sessionKey: string;
   provider: ProviderKey;
   nativeSessionId?: string;
-  adapter: ProviderAdapter;
   runId: string;
   controller: AbortController;
   promise: Promise<unknown>;
@@ -205,7 +204,7 @@ export class DeviceHost {
     return [...this.#selfTests.values()].some((test) => test.running);
   }
   readonly #discovered = new Map<ProviderKey, DiscoveredProvider>();
-  readonly #sessions = new Map<
+  readonly #idleSessions = new Map<
     string,
     { sessionKey: string; provider: ProviderKey; adapter: ProviderAdapter }
   >();
@@ -326,11 +325,13 @@ export class DeviceHost {
   async #closeProviders(): Promise<void> {
     const results = await Promise.allSettled([
       ...[...this.#adapters.values()].map((adapter) => adapter.close()),
-      ...[...this.#sessions.values()].map((session) => session.adapter.close()),
+      ...[...this.#idleSessions.values()].map((session) =>
+        session.adapter.close(),
+      ),
       this.providers.close(),
     ]);
     const failure = results.find((result) => result.status === "rejected");
-    this.#sessions.clear();
+    this.#idleSessions.clear();
     if (failure?.status === "rejected") throw failure.reason;
   }
   async #cleanup(): Promise<void> {
@@ -773,10 +774,10 @@ export class DeviceHost {
   }
 
   async #discardAdapters(key: ProviderKey) {
-    for (const [sessionKey, session] of this.#sessions)
+    for (const [sessionKey, session] of this.#idleSessions)
       if (session.provider === key) {
         await session.adapter.close();
-        this.#sessions.delete(sessionKey);
+        this.#idleSessions.delete(sessionKey);
       }
     await this.#adapters.get(key)?.close();
     this.#adapters.delete(key);
@@ -1207,41 +1208,22 @@ export class DeviceHost {
               const config = input.config ?? {};
               probeAdapter.validate({ model: input.model, config });
               const adapterKey = `${input.provider}:${key}`;
-              let retained = this.#sessions.get(adapterKey);
-              if (!retained) {
-                if (this.#sessions.size >= concurrency.maximum) {
-                  const idle = [...this.#sessions].find(
-                    ([, session]) =>
-                      ![...this.#active.values()].some(
-                        (active) => active.adapter === session.adapter,
-                      ),
-                  );
-                  if (idle) {
-                    await idle[1].adapter.close();
-                    this.#sessions.delete(idle[0]);
-                  }
-                }
-                retained = {
-                  sessionKey: key,
-                  provider: input.provider,
-                  adapter: this.providers.create(
-                    this.#discovered.get(input.provider)!,
-                    {
-                      cwd: this.config.cwd,
-                      stateDir: this.config.stateDir,
-                      environment: providerEnvironment(
-                        this.config.providers?.[input.provider],
-                        process.env,
-                        this.proxyDefaults,
-                      ),
-                      inspection: available.inspection,
-                    },
-                    "session",
-                  ),
-                };
-                this.#sessions.set(adapterKey, retained);
-              }
-              const adapter = retained.adapter;
+              const adapter =
+                this.#idleSessions.get(adapterKey)?.adapter ??
+                this.providers.create(
+                  this.#discovered.get(input.provider)!,
+                  {
+                    cwd: this.config.cwd,
+                    stateDir: this.config.stateDir,
+                    environment: providerEnvironment(
+                      this.config.providers?.[input.provider],
+                      process.env,
+                      this.proxyDefaults,
+                    ),
+                    inspection: available.inspection,
+                  },
+                  "session",
+                );
               const controller = new AbortController();
               const environment = adapter.environment({
                 sessionKey: prepared.sessionKey,
@@ -1271,7 +1253,6 @@ export class DeviceHost {
                 sessionKey: key,
                 provider: input.provider,
                 nativeSessionId: input.resumeSessionId,
-                adapter,
                 controller,
                 historyTruncated: false,
                 ready: false,
@@ -1282,6 +1263,7 @@ export class DeviceHost {
                     ) => Promise<"accepted" | "rejected" | "unknown">)
                   | undefined,
               };
+              this.#idleSessions.delete(adapterKey);
               this.#active.set(input.runId, active);
               active.promise = (async () => {
                 // This closure keeps local diagnostic callbacks local even after completion or a remote rebind.
@@ -1538,9 +1520,32 @@ export class DeviceHost {
                     // Delivery reporting failure never upgrades Provider evidence or retransmits a callback.
                     await Promise.allSettled(reports);
                   } finally {
+                    // Named sessions can reuse the adapter across capability refreshes.
+                    // Drivers retain native processes only on explicit opt-in.
+                    const reuseAdapter =
+                      input.retainSession ?? !!input.sessionKey;
+                    if (
+                      reuseAdapter &&
+                      record.state === "completed" &&
+                      !signal.aborted
+                    ) {
+                      this.#idleSessions.set(adapterKey, {
+                        sessionKey: key,
+                        provider: input.provider,
+                        adapter,
+                      });
+                    } else {
+                      // Cleanup must not replace the persisted execution outcome.
+                      await adapter
+                        .close()
+                        .catch(() =>
+                          console.error("Device session cleanup failed"),
+                        );
+                    }
                     this.#active.delete(input.runId);
+                    const timeout = this.#limits.idleTimeoutMs;
                     this.#idleDeadline =
-                      Date.now() + this.#limits.idleTimeoutMs;
+                      timeout === undefined ? undefined : Date.now() + timeout;
                     this.#armIdleTimer();
                   }
                 }
@@ -1691,11 +1696,11 @@ export class DeviceHost {
         // Durable invalidation precedes deletion; interrupted cleanup remains safely retryable.
         const forgotten = this.#store.forgetSession(sessionKey);
         if (!localTest) await this.providers.close();
-        for (const [key, session] of this.#sessions)
+        for (const [key, session] of this.#idleSessions)
           if (session.sessionKey === sessionKey) {
             await session.adapter.forgetSession(sessionKey);
             await session.adapter.close();
-            this.#sessions.delete(key);
+            this.#idleSessions.delete(key);
           }
         await forgetSessionDirectories(this.config.stateDir, sessionKey);
         return forgotten;
