@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 空闲会话保留
+
+- 设备后台默认保留可复用的原生会话，空闲 10 分钟后不再统一关闭。仍可通过设备配置 `resources.idleTimeoutMs` 显式启用超时。
+
 ## Unreleased — Windows 完整测试
 
 - 通用测试采用 Windows 命名管道、NTFS 权限和目录联接，使用原生 CMD 版本探针；后台和 SQLite 完全关闭后再清理夹具。Windows CI 改为运行完整检查和源码冒烟，继续验证不支持的 Unix socket、服务器存储和登录自启边界。

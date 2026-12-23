@@ -1515,8 +1515,9 @@ export class DeviceHost {
                     await Promise.allSettled(reports);
                   } finally {
                     this.#active.delete(input.runId);
+                    const timeout = this.#limits.idleTimeoutMs;
                     this.#idleDeadline =
-                      Date.now() + this.#limits.idleTimeoutMs;
+                      timeout === undefined ? undefined : Date.now() + timeout;
                     this.#armIdleTimer();
                   }
                 }
