@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 运行中补充消息
+
+- 设备在运行环境清单的 `capabilities.steering` 中声明是否支持中途补充。Codex 返回 `true`，dsh 和 ZCode 返回 `false`。应用仍需等当前运行的 `steering.available` 回调才能发送。旧版设备可能省略能力字段。
+
 ## Unreleased — 空闲会话保留
 
 - 设备后台默认保留可复用的原生会话，空闲 10 分钟后不再统一关闭。仍可通过设备配置 `resources.idleTimeoutMs` 显式启用超时。
