@@ -51,6 +51,8 @@ export type DeviceExecutionState =
   "running" | "completed" | "cancelled" | "failed" | "unknown";
 export interface DeviceProviderCapabilities {
   protocol: "acp";
+  /** Adapter support. Only a live steering callback opens the current turn. */
+  steering?: boolean;
   /** Actual ACP initialization; absent means image input is unavailable. */
   promptCapabilities?: { image: boolean };
   sessionResume: "native" | "unsupported";

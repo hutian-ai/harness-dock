@@ -20,6 +20,7 @@ export type CodexHostPort = Pick<
 export type DshHostPort = Pick<DshHost, "inspect" | "execute" | "close">;
 export interface ProviderCapabilities {
   protocol: "acp";
+  steering?: boolean;
   promptCapabilities?: { image: boolean };
   sessionResume: "native" | "unsupported";
   resultQuery: "native" | "unsupported";
@@ -187,6 +188,7 @@ function createDshAdapter(
           browser: "unverified",
           sessionResume: inspection.sessionResume ? "native" : "unsupported",
           resultQuery: "unsupported",
+          steering: false,
           exactFinalAnswer: false,
           callerSkills: true,
           permissionInteractions: ["options"],
@@ -280,6 +282,7 @@ function createZcodeAdapter(
           browser: "unverified",
           sessionResume: inspection.sessionResume ? "native" : "unsupported",
           resultQuery: "native",
+          steering: false,
           exactFinalAnswer: false,
           callerSkills: false,
           permissionInteractions: ["options"],
@@ -388,6 +391,7 @@ export function createProviderAdapter(
           browser: "unverified",
           sessionResume: "native",
           resultQuery: "native",
+          steering: true,
           exactFinalAnswer: true,
           callerSkills: true,
           permissionInteractions: interactions,
