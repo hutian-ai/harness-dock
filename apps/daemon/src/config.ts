@@ -22,12 +22,17 @@ import {
   type ProviderKey,
   type ProviderOverride,
 } from "@harness-dock/drivers";
+import {
+  hardwareIdentity,
+  type HardwareIdentity,
+} from "./device-certificate.ts";
 import { z } from "zod";
 
 export type NodeIdentity = {
   nodeId: string;
   endpoint: string;
   token: string;
+  identity?: HardwareIdentity;
   caFile?: string;
 };
 export interface DeviceConfig extends NodeIdentity {
@@ -55,6 +60,7 @@ const providerOverride = z.strictObject(
 const deviceConfig = z.strictObject(
   {
     nodeId: id,
+    identity: hardwareIdentity.optional(),
     endpoint: z.unknown(),
     token: z.string({ error: "weak_token" }).min(32, { error: "weak_token" }),
     mode: z.literal("device", { error: "unsupported_mode" }),
@@ -92,6 +98,7 @@ export async function readConfig(path: string): Promise<DeviceConfig> {
   const parsed = deviceConfig.safeParse(config);
   if (!parsed.success) throw new Error(parsed.error.issues[0]!.message);
   if (
+    config.identity ||
     Object.values(config.providers ?? {}).some(
       (provider) =>
         provider?.environment && Object.keys(provider.environment).length,
@@ -102,7 +109,11 @@ export async function readConfig(path: string): Promise<DeviceConfig> {
       process.platform !== "win32" &&
       (file.mode & 0o077 || file.uid !== process.getuid?.())
     )
-      throw new Error("provider_environment_config_requires_owner_only");
+      throw new Error(
+        config.identity
+          ? "invalid_config_file_permissions"
+          : "provider_environment_config_requires_owner_only",
+      );
   }
   await assertWindowsPrivatePath(config.stateDir);
   resourceLimits(config.resources);
@@ -160,6 +171,7 @@ export async function initializeDevice(
     endpoint?: string;
     nodeId?: string;
     token?: string;
+    identity?: HardwareIdentity;
     caFile?: string;
     providers?: DeviceConfig["providers"];
     resources?: DeviceConfig["resources"];
@@ -186,6 +198,7 @@ export async function initializeDevice(
     mode: "device",
     nodeId,
     token,
+    ...(options.identity ? { identity: options.identity } : {}),
     endpoint,
     cwd,
     stateDir: join(home, "state"),
@@ -210,13 +223,16 @@ export async function initializeDevice(
       await directory.close();
     }
   }
-  await writeFile(
-    join(home, "controller.json"),
-    JSON.stringify({ nodes: [{ nodeId, token }], endpoint }, null, 2),
-    { mode: 0o600 },
-  );
+  if (!options.identity)
+    await writeFile(
+      join(home, "controller.json"),
+      JSON.stringify({ nodes: [{ nodeId, token }], endpoint }, null, 2),
+      { mode: 0o600 },
+    );
   return {
     configPath: join(home, "config.json"),
-    controllerPath: join(home, "controller.json"),
+    ...(options.identity
+      ? {}
+      : { controllerPath: join(home, "controller.json") }),
   };
 }

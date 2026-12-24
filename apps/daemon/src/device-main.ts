@@ -15,6 +15,7 @@ import {
   DeviceTransport,
   diagnosticError,
 } from "@harness-dock/protocol";
+import { sessionCertificate } from "./device-certificate.ts";
 import type { DeviceConfig } from "./config.ts";
 import { assertWindowsPrivatePath } from "@harness-dock/drivers";
 import { DeviceHost } from "./device-host.ts";
@@ -32,6 +33,7 @@ export class DeviceConnection {
   #transport?: DeviceTransport;
   readonly #inbound = new DeviceInboundBudget();
   #stopped = false;
+  #authorizing = false;
   #attempts = 0;
   connectionError?: string;
   constructor(
@@ -47,12 +49,50 @@ export class DeviceConnection {
   connect(): void {
     if (
       this.#stopped ||
+      this.#authorizing ||
       (this.#socket && this.#socket.readyState !== WebSocket.CLOSED)
     )
       return;
+    const identity = this.config.identity;
+    if (!identity) return this.open();
+    this.#authorizing = true;
+    void sessionCertificate(
+      this.config.nodeId,
+      this.config.endpoint,
+      identity,
+      this.ca,
+    )
+      .then((tls) => {
+        if (!this.#stopped) this.open(tls);
+      })
+      .catch((error) => {
+        if (this.#stopped) return;
+        this.connectionError =
+          error instanceof Error &&
+          error.message === "device_hardware_key_unavailable"
+            ? error.message
+            : "device_certificate_unavailable";
+        this.retry();
+      })
+      .finally(() => {
+        this.#authorizing = false;
+      });
+  }
+  private retry() {
+    this.#timer = setTimeout(
+      () => this.connect(),
+      Math.min(
+        250 * 2 ** this.#attempts++,
+        this.config.identity ? 30000 : 5000,
+      ),
+    );
+  }
+  private open(tls?: Awaited<ReturnType<typeof sessionCertificate>>) {
     const socket = new WebSocket(this.config.endpoint, {
+      ...tls,
+      handshakeTimeout: 15000,
       headers: {
-        authorization: `Bearer ${this.config.token}`,
+        ...(tls ? {} : { authorization: `Bearer ${this.config.token}` }),
         "x-dock-node": this.host.nodeId,
         "x-dock-daemon": this.host.daemonId,
         [DEVICE_PROTOCOL_HEADER]: String(DEVICE_PROTOCOL_VERSION),
@@ -184,11 +224,7 @@ export class DeviceConnection {
       if (this.#socket !== socket) return;
       this.#socket = undefined;
       this.#transport = undefined;
-      if (!this.#stopped)
-        this.#timer = setTimeout(
-          () => this.connect(),
-          Math.min(250 * 2 ** this.#attempts++, 5_000),
-        );
+      if (!this.#stopped) this.retry();
     });
   }
   stop(): void {

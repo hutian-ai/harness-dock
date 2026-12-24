@@ -839,6 +839,7 @@ async function runNativePanelOperation(
       try {
         const existing = await privateConfig(path);
         if (
+          existing.identity?.bindingId !== invitation.envelope.bindingId ||
           existing.nodeId !== invitation.envelope.nodeId ||
           existing.endpoint !== invitation.envelope.endpoint
         )
@@ -846,6 +847,7 @@ async function runNativePanelOperation(
         pairing = {
           nodeId: existing.nodeId,
           token: existing.token,
+          identity: existing.identity,
           endpoint: existing.endpoint,
         };
       } catch (error) {
@@ -1341,6 +1343,8 @@ export function panelError(error: unknown): string {
     "invitation_expired",
     "invitation_unavailable",
     "invitation_claim_unconfirmed",
+    "device_hardware_key_unavailable",
+    "device_certificate_unavailable",
     "self_test_unsupported",
     "self_test_storage_unavailable",
     "self_test_id_conflict",

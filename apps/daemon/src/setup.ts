@@ -17,6 +17,7 @@ export interface DeviceSetupOptions {
   cwd: string;
   nodeId: string;
   token: string;
+  identity?: DeviceConfig["identity"];
   endpoint: string;
   bundle: string;
   runtime?: string;
@@ -39,6 +40,7 @@ export async function setupDevice(
     if (
       existing.nodeId !== options.nodeId ||
       existing.token !== options.token ||
+      existing.identity?.bindingId !== options.identity?.bindingId ||
       existing.endpoint !== options.endpoint ||
       existing.cwd !== resolve(options.cwd) ||
       existing.caFile !== (options.caFile ? resolve(options.caFile) : undefined)

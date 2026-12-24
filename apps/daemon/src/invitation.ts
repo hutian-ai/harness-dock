@@ -1,7 +1,12 @@
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { constants } from "node:fs";
-import { randomUUID } from "node:crypto";
+import {
+  createDeviceKey,
+  hardwareIdentity,
+  type HardwareIdentity,
+} from "./device-certificate.ts";
+import { randomBytes, randomUUID } from "node:crypto";
 import { link, open, readFile, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import {
@@ -16,6 +21,7 @@ export interface ConnectionRecovery {
   version: 1;
   nodeId: string;
   token: string;
+  identity?: HardwareIdentity;
   endpoint: string;
   cwd: string;
   caFile?: string;
@@ -30,10 +36,18 @@ function recovery(value: unknown): ConnectionRecovery {
     item.version !== 1 ||
     Object.keys(item).some(
       (key) =>
-        !["version", "nodeId", "token", "endpoint", "cwd", "caFile"].includes(
-          key,
-        ),
+        ![
+          "version",
+          "nodeId",
+          "token",
+          "endpoint",
+          "cwd",
+          "caFile",
+          "identity",
+        ].includes(key),
     ) ||
+    (item.identity !== undefined &&
+      !hardwareIdentity.safeParse(item.identity).success) ||
     typeof item.cwd !== "string" ||
     !isAbsolute(item.cwd) ||
     item.cwd.includes("\0") ||
@@ -128,8 +142,15 @@ export async function claimInvitation(link: string, caFile?: string) {
   const invitation = parseInvitationLink(link),
     url = new URL(invitation.redeemUrl);
   const ca = caFile ? await readFile(caFile, "utf8") : undefined;
-  const body = JSON.stringify({ invitation: invitation.code });
-  return new Promise<ReturnType<typeof parseDevicePairing>>((done, reject) => {
+  const device =
+    invitation.envelope.version === 2 ? await createDeviceKey() : undefined;
+  const body = JSON.stringify({
+    invitation: invitation.code,
+    ...(device ? { publicKey: device.publicKey } : {}),
+  });
+  return new Promise<
+    ReturnType<typeof parseDevicePairing> & { identity?: HardwareIdentity }
+  >((done, reject) => {
     const request = (url.protocol === "https:" ? httpsRequest : httpRequest)(
       url,
       {
@@ -162,7 +183,28 @@ export async function claimInvitation(link: string, caFile?: string) {
             return;
           }
           try {
-            const pairing = parseDevicePairing(JSON.parse(text));
+            const value = JSON.parse(text);
+            if (device) {
+              if (
+                value.nodeId !== invitation.envelope.nodeId ||
+                value.endpoint !== invitation.envelope.endpoint ||
+                value.bindingId !== invitation.envelope.bindingId
+              )
+                throw new Error("invalid_invitation");
+              // Local control still needs a secret, independent of the server.
+              done({
+                nodeId: value.nodeId,
+                endpoint: value.endpoint,
+                token: randomBytes(32).toString("hex"),
+                identity: hardwareIdentity.parse({
+                  bindingId: value.bindingId,
+                  origin: url.origin,
+                  handle: device.handle,
+                }),
+              });
+              return;
+            }
+            const pairing = parseDevicePairing(value);
             id.parse(pairing.nodeId);
             assertEndpoint(pairing.endpoint);
             if (

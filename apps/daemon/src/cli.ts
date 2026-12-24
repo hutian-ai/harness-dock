@@ -20,6 +20,7 @@ try {
       endpoint: { type: "string" },
       mode: { type: "string" },
       pairing: { type: "string" },
+      "invitation-file": { type: "string" },
       "node-id": { type: "string" },
       token: { type: "string" },
       "ca-file": { type: "string" },
@@ -45,7 +46,7 @@ try {
     );
   else if (!command || values.help || command === "help") {
     console.log(
-      "harness-dock-daemon init --cwd <directory> [--home .local/device] [--endpoint wss://controller.example/] [--pairing <device-pairing.json>]\nharness-dock-daemon <run|start|status|stop|logs> [config.json]\nharness-dock-daemon <install|upgrade> [config.json] --bundle <daemon-bundle> [--node <node>] [--install-dir <directory>]\nharness-dock-daemon rollback [config.json] [--install-dir <directory>]\nharness-dock-daemon autostart [config.json] [--disable] [--install-dir <directory>]\nDefault config: .local/device/config.json. start runs in the background; run stays in the foreground.\nManaged installs keep releases separate from device state. autostart enables a macOS user LaunchAgent and starts it; --disable stops and unregisters it.",
+      "harness-dock-daemon bind <config.json> [--invitation-file <private-link-file>]\nOmit the file only to finish a saved claim. Stop the device before binding.\nharness-dock-daemon init --cwd <directory> [--home .local/device] [--endpoint wss://controller.example/] [--pairing <device-pairing.json>]\nharness-dock-daemon <run|start|status|stop|logs> [config.json]\nharness-dock-daemon <install|upgrade> [config.json] --bundle <daemon-bundle> [--node <node>] [--install-dir <directory>]\nharness-dock-daemon rollback [config.json] [--install-dir <directory>]\nharness-dock-daemon autostart [config.json] [--disable] [--install-dir <directory>]\nDefault config: .local/device/config.json. start runs in the background; run stays in the foreground.\nManaged installs keep releases separate from device state. autostart enables a macOS user LaunchAgent and starts it; --disable stops and unregisters it.",
     );
     console.log(
       "harness-dock-daemon setup --cwd <directory> --home <private-directory> --pairing <device-pairing.json> --bundle <daemon-bundle> [--autostart]\nharness-dock-daemon doctor [config.json] [--json]\nharness-dock-daemon --version\nsetup installs and starts this device only; --autostart explicitly enables macOS login startup. Windows source candidates use manual start after login. doctor sends no model prompt.",
@@ -58,6 +59,14 @@ try {
     );
     console.log(
       "harness-dock-daemon prepare-legacy-lock-recovery [config.json] --scope connection|installation\nharness-dock-daemon recover-legacy-lock [config.json] --scope connection|installation --recovery-id <checkpoint UUID>\nLegacy lock recovery targets only the desktop selected binding, requires a verified host restart and archives the unchanged lock.",
+    );
+  } else if (command === "bind") {
+    if (!argument) throw new Error("binding_requires_config");
+    const { bindExistingDevice } = await import("./bind-device.ts");
+    console.log(
+      JSON.stringify(
+        await bindExistingDevice(resolve(argument), values["invitation-file"]),
+      ),
     );
   } else if (command === "doctor") {
     await (
