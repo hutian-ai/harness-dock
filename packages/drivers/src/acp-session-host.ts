@@ -33,6 +33,7 @@ export interface AcpInspection {
 
 export interface AcpHostEnvironment {
   deviceMcpServers?: McpServerStdio[];
+  mcpServers?: AcpRuntimeOptions["mcpServers"];
   cwd: string;
   stateDir: string;
 }

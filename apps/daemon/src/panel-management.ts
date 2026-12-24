@@ -39,6 +39,7 @@ import { verifyRelease } from "./release-manifest.ts";
 import {
   assertWindowsPrivatePath,
   discoverProviders,
+  providerKeys,
   type ProviderKey,
   type ProviderDiscoveryOptions,
 } from "@harness-dock/drivers";
@@ -119,7 +120,7 @@ const request = z.strictObject({
   scope: z.enum(["connection", "installation"]).optional(),
   invitation: z.string().min(1).max(4096).optional(),
   testId: z.string().uuid().optional(),
-  provider: z.enum(["codex", "dsh", "zcode"]).optional(),
+  provider: z.enum(providerKeys).optional(),
   enabled: z.boolean().optional(),
   maximum: z.int().positive().optional(),
   selectedOnly: z.boolean().optional(),
@@ -220,6 +221,13 @@ async function privateConfig(path: string) {
 
 // Named test implementations belong to the device. The panel renders their metadata.
 const selfTestProfiles = {
+  doubao: {
+    displayName: "豆包 CLI",
+    experimental: true,
+    selfTestKind: "native-echo",
+    acceptanceDescription:
+      "执行 doubao login 后测试。使用豆包账号额度，操作电脑需在豆包工作中授权。",
+  },
   zcode: {
     displayName: "ZCode",
     experimental: true,

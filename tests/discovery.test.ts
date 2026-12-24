@@ -64,7 +64,7 @@ test(
     });
     assert.deepEqual(
       providers.map((provider) => provider.key),
-      ["codex", "dsh", "zcode"],
+      ["codex", "dsh", "zcode", "doubao"],
     );
     const dsh = providers[1]!;
     assert.equal(dsh.status, "installed");

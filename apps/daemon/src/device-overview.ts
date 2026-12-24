@@ -1,3 +1,4 @@
+import { providerKeys } from "@harness-dock/drivers";
 import type { DatabaseSync } from "node:sqlite";
 
 const WINDOW_MS = 24 * 60 * 60_000;
@@ -76,7 +77,7 @@ export function readDeviceOverview(
   const counts = { total: 0, running: 0, unknown: 0, ended: 0 };
   const executions: ExecutionOverview[] = [];
   const usage = new Map<string, ProviderUsageOverview>(
-    ["codex", "dsh", "zcode"].map((provider) => [
+    providerKeys.map((provider) => [
       provider,
       { provider, executions: 0, reportedExecutions: 0 },
     ]),

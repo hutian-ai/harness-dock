@@ -62,6 +62,16 @@ pub(super) fn diagnostic_copy(key: &str) -> Option<DiagnosticCopy> {
             "已检测到",
             "如需使用 DeepSeek Harness，请先完成原生安装和登录，再刷新。",
         ),
+        "doubao_installation" => (
+            "豆包 CLI 安装",
+            "已检测到",
+            "请安装 @bytedance/doubao-cli，执行 doubao login 后刷新。",
+        ),
+        "doubao_proxy" => (
+            "豆包 CLI 网络配置",
+            "已读取",
+            "请检查豆包 CLI 的网络和代理设置。",
+        ),
         "zcode_installation" => (
             "ZCode 安装",
             "已检测到",

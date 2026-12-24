@@ -26,6 +26,7 @@ impl Panel {
                 match check["check"].as_str() {
                     Some("codex_installation") => Some("Codex"),
                     Some("dsh_installation") => Some("DeepSeek Harness"),
+                    Some("doubao_installation") => Some("豆包 CLI"),
                     Some("zcode_installation") => Some("ZCode"),
                     _ => None,
                 }

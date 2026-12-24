@@ -17,6 +17,7 @@ fn harness(key: &str) -> String {
     match key {
         "codex" => "Codex".into(),
         "dsh" => "DeepSeek Harness".into(),
+        "doubao" => "豆包 CLI".into(),
         "zcode" => "ZCode".into(),
         _ => key.into(),
     }

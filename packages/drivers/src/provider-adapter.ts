@@ -1,3 +1,4 @@
+import { createDoubaoAdapter } from "./doubao.ts";
 import { reconcileZcode, type RecoveryAnchor } from "./zcode-recovery.ts";
 import { ZcodeHost, type ZcodeHostEnvironment } from "./zcode.ts";
 import { createHash } from "node:crypto";
@@ -112,6 +113,8 @@ export function createProviderAdapters(
   let inspectionOwnsHost = false;
   return {
     create(provider, options, scope) {
+      if (provider.key === "doubao")
+        return createDoubaoAdapter(provider, options);
       if (provider.key === "zcode")
         return createZcodeAdapter(provider, options);
       if (provider.key === "dsh")

@@ -480,6 +480,7 @@ test("panel projects discovered installations and test capabilities without conf
       codex: { executable, home: root },
       dsh: { executable, home: root },
       zcode: { disabled: true },
+      doubao: { disabled: true },
     },
   };
   await writeFile(paths.configPath, JSON.stringify(config), { mode: 0o600 });
@@ -533,6 +534,7 @@ test("panel projects discovered installations and test capabilities without conf
         dshSupported,
       ],
       ["zcode", "disabled", "native-echo", false],
+      ["doubao", "disabled", "native-echo", false],
     ],
   );
   for (const provider of state.providers.filter(

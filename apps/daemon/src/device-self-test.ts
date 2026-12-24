@@ -14,8 +14,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { id as uuid } from "@harness-dock/protocol";
+import {
+  providerKeys,
+  isProviderKey,
+  type ProviderKey,
+} from "@harness-dock/drivers";
 
-export type SelfTestProvider = "codex" | "dsh" | "zcode";
+export type SelfTestProvider = ProviderKey;
 export interface SelfTestSnapshot {
   id: string;
   runId: string;
@@ -72,10 +77,7 @@ function snapshot(
     Object.keys(item).some((key) => !fields.has(key)) ||
     !uuid.safeParse(item.id).success ||
     item.runId !== item.id ||
-    (item.provider !== undefined &&
-      item.provider !== "codex" &&
-      item.provider !== "dsh" &&
-      item.provider !== "zcode") ||
+    (item.provider !== undefined && !isProviderKey(item.provider)) ||
     (item.provider ?? "codex") !== provider ||
     !uuid.safeParse(item.daemonId).success ||
     !["running", "passed", "failed", "unknown"].includes(String(item.state)) ||
@@ -118,8 +120,7 @@ export class DeviceSelfTest {
   ) {
     if (!uuid.safeParse(daemonId).success)
       throw new Error("invalid_self_test_id");
-    if (provider !== "codex" && provider !== "dsh" && provider !== "zcode")
-      throw new Error("invalid_self_test_provider");
+    if (!isProviderKey(provider)) throw new Error("invalid_self_test_provider");
     this.#stateDir = stateDir;
     this.#daemonId = daemonId;
     this.#run = run;
@@ -160,7 +161,7 @@ export class DeviceSelfTest {
     if (this.#storageFault) throw storageError();
     let peer: SelfTestSnapshot | undefined;
     try {
-      for (const provider of ["codex", "dsh", "zcode"] as const) {
+      for (const provider of providerKeys) {
         if (provider === this.#provider) continue;
         const other = this.#read(provider);
         if (other?.id === id) peer = other;

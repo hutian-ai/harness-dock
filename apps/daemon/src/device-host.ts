@@ -5,6 +5,7 @@ import {
   discoverProvider,
   installationStamp,
   providerKeys,
+  isProviderKey,
   createProviderAdapters,
   boundedObservation,
   observeStartup,
@@ -139,12 +140,7 @@ function executionInput(value: unknown): DeviceExecuteInput {
       ].includes(key)
     )
       throw new Error("unsupported_execution_field");
-  if (
-    input.provider !== "codex" &&
-    input.provider !== "dsh" &&
-    input.provider !== "zcode"
-  )
-    throw new Error("unsupported_provider");
+  if (!isProviderKey(input.provider)) throw new Error("unsupported_provider");
   identity(input.runId);
   for (const key of ["sessionKey", "model", "resumeSessionId", "previousRunId"])
     if (input[key] !== undefined) identity(input[key]);
@@ -235,7 +231,7 @@ export class DeviceHost {
       config.resources,
     );
     this.#store.expireDetails();
-    for (const provider of ["codex", "dsh", "zcode"] as const)
+    for (const provider of providerKeys)
       this.#selfTests.set(
         provider,
         new DeviceSelfTest(
@@ -424,11 +420,10 @@ export class DeviceHost {
     const states: Record<
       ProviderKey,
       "idle" | "connecting" | "executing" | "checking" | "unknown"
-    > = { codex: "idle", dsh: "idle", zcode: "idle" };
+    > = { codex: "idle", dsh: "idle", zcode: "idle", doubao: "idle" };
     for (const runId of this.#store.unresolved()) {
       const provider = this.#store.get(runId)?.provider;
-      if (provider === "codex" || provider === "dsh" || provider === "zcode")
-        states[provider] = "unknown";
+      if (isProviderKey(provider)) states[provider] = "unknown";
     }
     for (const [provider, test] of this.#selfTests)
       if (test.running) states[provider] = "checking";

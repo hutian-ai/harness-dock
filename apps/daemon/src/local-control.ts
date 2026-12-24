@@ -97,7 +97,10 @@ const recoveryRequest = (value: unknown): { id: string } => {
 const selfTestProvider = (value: unknown): SelfTestProvider | undefined =>
   value === undefined
     ? "codex"
-    : value === "codex" || value === "dsh" || value === "zcode"
+    : value === "codex" ||
+        value === "dsh" ||
+        value === "zcode" ||
+        value === "doubao"
       ? value
       : undefined;
 function powerRequest(value: unknown): { enabled: boolean } {

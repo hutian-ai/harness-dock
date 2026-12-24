@@ -78,7 +78,9 @@ export async function installedVersion(
       ? result.stdout
           .trim()
           .replace(
-            packageName === "@openai/codex" ? /^codex-cli\s+/u : /^dsh\s+/u,
+            packageName === "@openai/codex"
+              ? /^codex-cli\s+/u
+              : /^(?:dsh|doubao)\s+/u,
             "",
           )
       : null;

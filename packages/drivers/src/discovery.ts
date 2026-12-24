@@ -4,16 +4,21 @@ import { homedir } from "node:os";
 import { discoverCodexInstallation } from "./codex-environment.ts";
 import { discoverDshInstallation } from "./dsh-environment.ts";
 import { discoverZcodeInstallation } from "./zcode-environment.ts";
+import { discoverDoubaoInstallation } from "./doubao-environment.ts";
 
 const providerDiscovery = {
   codex: discoverCodexInstallation,
   dsh: discoverDshInstallation,
   zcode: discoverZcodeInstallation,
+  doubao: discoverDoubaoInstallation,
 };
 export type ProviderKey = keyof typeof providerDiscovery;
 export const providerKeys = Object.freeze(
   Object.keys(providerDiscovery) as ProviderKey[],
 );
+export function isProviderKey(value: unknown): value is ProviderKey {
+  return typeof value === "string" && Object.hasOwn(providerDiscovery, value);
+}
 export interface ProviderOverride {
   executable?: string;
   home?: string;
