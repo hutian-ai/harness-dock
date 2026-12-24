@@ -110,6 +110,8 @@ struct PanelFailure: LocalizedError {
         case "invalid_invitation": return "邀请链接不完整或地址无效。请复制服务管理员提供的完整链接。"
         case "invitation_expired": return "邀请已过期，请向服务管理员领取新链接。"
         case "invitation_unavailable": return "邀请已过期、已领取或已撤销。请向服务管理员领取新链接。"
+        case "device_hardware_key_unavailable": return "无法使用安全隔区密钥。请确认设备支持此功能并已解锁。"
+        case "device_certificate_unavailable": return "设备证书不可用。请核对服务器和设备绑定状态。"
         case "invitation_claim_unconfirmed": return "尚未确认邀请领取结果。请先刷新设备状态；若仍未接入，请管理员生成新邀请，不要重复提交旧链接。"
         case "legacy_service_unverified", "legacy_owner_still_running", "legacy_service_changed": return "旧后台服务尚未确认安全退役，已保留原配置。请刷新状态后检查本地日志。"
         case "device_busy": return "设备正在执行任务，请结束后再操作。"

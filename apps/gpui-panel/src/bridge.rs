@@ -220,6 +220,8 @@ pub fn message(code: &str) -> &'static str {
         "invitation_expired" | "invitation_unavailable" => {
             "邀请已过期、已领取或已撤销，请领取新邀请。"
         }
+        "device_hardware_key_unavailable" => "无法使用硬件密钥。请检查 Mac 安全隔区或 Windows TPM，再连接设备。",
+        "device_certificate_unavailable" => "设备证书不可用。请核对服务器和设备绑定状态。",
         "invitation_claim_unconfirmed" => "邀请领取结果待确认。请刷新原设备，不要重复提交。",
         "device_config_is_not_pairing" => {
             "这是本机设备配置，不是配对文件。请使用服务器管理员导出的 device-pairing.json 或邀请链接。"
