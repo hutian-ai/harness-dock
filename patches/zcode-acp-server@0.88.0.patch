@@ -2,12 +2,19 @@ diff --git a/dist/config/options.js b/dist/config/options.js
 index 9ff8048f5694950edaf1e36fb4a09fcf21328961..0252cb2370b264d191448b5b99e29d994f8a07b0 100644
 --- a/dist/config/options.js
 +++ b/dist/config/options.js
-@@ -727,7 +727,11 @@ export async function buildConfigOptions(server, zcodeSid, receiverRoot) {
+@@ -12,4 +12,5 @@
+ import { readFileSync } from "node:fs";
+ import { backendCapabilities } from "../backend/adapter.js";
++import { builtinProviderEnv } from "../backend/resolve.js";
+ import { recordModelChoice } from "../lazy-sessions.js";
+ import { clientConnectionRoot, CONFIG_DISPATCH, CONFIG_META, log, warn, ZCODE_CREDS_PATH, zcodePersonalProviderPath, } from "../utils.js";
+@@ -727,7 +728,12 @@ export async function buildConfigOptions(server, zcodeSid, receiverRoot) {
              // refresh vehicle: every rebuild (switch, credential change, config_
              // option_update) re-attaches it, so the provider list stays live for
              // the whole session lifetime. See docs/CONFIG-OPTIONS.md.
 -            _meta: { zcode: buildProviderMeta(currentProvider, localModels) },
 +            _meta: { zcode: { ...buildProviderMeta(currentProvider, localModels),
++                localToolSearch: builtinProviderEnv().ZCODE_APP_VERSION === "4.1.2",
 +                ...(snapshot === undefined ? {} : { modelCapabilities: snapshot.map(m => ({
 +                    id: formatModelValue(m.providerId, m.modelId), efforts: m.levels ?? [],
 +                })) }),
@@ -15,7 +22,7 @@ index 9ff8048f5694950edaf1e36fb4a09fcf21328961..0252cb2370b264d191448b5b99e29d99
          },
          {
              id: "mode",
-@@ -793,6 +797,56 @@ function providerDisplayNames(localModels) {
+@@ -793,6 +799,56 @@ function providerDisplayNames(localModels) {
   * entitled models for already-enabled providers so `session/new` matches
   * `session/set_config_option` synchronously before the cold probe finishes.
   */
@@ -113,6 +120,17 @@ index 9ff8048f5694950edaf1e36fb4a09fcf21328961..0252cb2370b264d191448b5b99e29d99
      return options;
  }
  /**
+diff --git a/dist/backend/client.js b/dist/backend/client.js
+--- a/dist/backend/client.js
++++ b/dist/backend/client.js
+@@ -107,6 +107,7 @@
+             log(`backend: auto-replying ${req.method} (id=${String(req.id)}) with default preferences`);
+             this.sendReply(req.id, {
++                ...(process.env.ZCODE_ACP_LOCAL_TOOL_SEARCH === "1" ? { toolSearchMode: "local" } : {}),
+                 nativeSearchEnhancementsEnabled: false,
+                 memoryEnabled: false,
+                 askUserQuestionAutoResolutionEnabled: false,
+             });
 diff --git a/dist/handlers/background-tasks.js b/dist/handlers/background-tasks.js
 index 290a7b853e7e60eba7264bb6b7c4a454d06f6dce..efaeda9f90dd220911c2ad565a54be353473c981 100644
 --- a/dist/handlers/background-tasks.js

@@ -49,6 +49,8 @@ export type McpInvocation<TDelivery = unknown> = {
   onToolResultDelivery?(delivery: ToolDelivery<TDelivery>): Promise<void>;
 };
 export interface McpBridge<TDelivery = unknown> {
+  /** Private scratch space removed with the transport, never the user profile. */
+  readonly directory: string;
   descriptor: McpServerStdio;
   ready: Promise<void>;
   isReady(): boolean;
@@ -296,6 +298,7 @@ export async function createMcpBridge<TDelivery = unknown>(input: {
     ],
   };
   return {
+    directory,
     descriptor,
     ready: readyPromise,
     isReady: () => ready,

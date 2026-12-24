@@ -172,7 +172,7 @@ overrides:
 patchedDependencies:
   '@agentclientprotocol/codex-acp@2.16.1': fab2de3f2ca96a299c44ed1330386dd3552754edc2a87f9a882e78a8d56af031
   acpx@0.27.1: 7aa78d266014939c08ee9e16411e973143a0cf323d88323e4034a43aa6a26a82
-  zcode-acp-server@0.88.0: 2ddd1b59269eb78b9b357969a46955c923d4ab86913fb4252797d044c811183c
+  zcode-acp-server@0.88.0: 780bd211d84242c3b41907ec25d757621660a7154a27dda2d0c3f1edaa86a033
 
 importers:
 
@@ -290,7 +290,7 @@ importers:
         version: 10.0.1
       zcode-acp-server:
         specifier: 0.88.0
-        version: 0.88.0(patch_hash=2ddd1b59269eb78b9b357969a46955c923d4ab86913fb4252797d044c811183c)(zod@4.6.7)
+        version: 0.88.0(patch_hash=780bd211d84242c3b41907ec25d757621660a7154a27dda2d0c3f1edaa86a033)(zod@4.6.7)
 
   packages/protocol:
     dependencies:
@@ -1290,7 +1290,7 @@ snapshots:
       '@modelcontextprotocol/server': 2.4.0
       acpx: 0.27.1(patch_hash=7aa78d266014939c08ee9e16411e973143a0cf323d88323e4034a43aa6a26a82)(@modelcontextprotocol/server@2.4.0)
       execa: 10.0.1
-      zcode-acp-server: 0.88.0(patch_hash=2ddd1b59269eb78b9b357969a46955c923d4ab86913fb4252797d044c811183c)(zod@4.6.6)
+      zcode-acp-server: 0.88.0(patch_hash=780bd211d84242c3b41907ec25d757621660a7154a27dda2d0c3f1edaa86a033)(zod@4.6.6)
     transitivePeerDependencies:
       - bare-abort-controller
       - bare-buffer
@@ -1861,7 +1861,7 @@ snapshots:
 
   yoctocolors@2.2.0: {}
 
-  zcode-acp-server@0.88.0(patch_hash=2ddd1b59269eb78b9b357969a46955c923d4ab86913fb4252797d044c811183c)(zod@4.6.6):
+  zcode-acp-server@0.88.0(patch_hash=780bd211d84242c3b41907ec25d757621660a7154a27dda2d0c3f1edaa86a033)(zod@4.6.6):
     dependencies:
       '@agentclientprotocol/sdk': 1.4.0(zod@4.6.6)
       '@napi-rs/keyring': 2.1.2
@@ -1871,7 +1871,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  zcode-acp-server@0.88.0(patch_hash=2ddd1b59269eb78b9b357969a46955c923d4ab86913fb4252797d044c811183c)(zod@4.6.7):
+  zcode-acp-server@0.88.0(patch_hash=780bd211d84242c3b41907ec25d757621660a7154a27dda2d0c3f1edaa86a033)(zod@4.6.7):
     dependencies:
       '@agentclientprotocol/sdk': 1.4.0(zod@4.6.7)
       '@napi-rs/keyring': 2.1.2

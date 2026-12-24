@@ -170,6 +170,8 @@ function inspect(
     sessionResume: !!object(capabilities.sessionCapabilities).resume,
     mcpCapabilities: {
       http: object(capabilities.mcpCapabilities).http === true,
+      localToolSearch:
+        object(object(model?._meta).zcode).localToolSearch === true,
     },
   };
 }
@@ -181,6 +183,16 @@ export class ZcodeHost<TDelivery = unknown> extends AcpSessionHost<
   constructor() {
     super({
       agent: "zcode",
+      async mountLargeCatalog(environment, server) {
+        return {
+          ...environment,
+          mcpServers: [...(environment.deviceMcpServers ?? []), server],
+          environment: {
+            ...environment.environment,
+            ZCODE_ACP_LOCAL_TOOL_SEARCH: "1",
+          },
+        };
+      },
       prepare,
       runtime: createZcodeRuntime,
       inspect,

@@ -159,9 +159,7 @@ function executionInput(value: unknown): DeviceExecuteInput {
     if (
       !Array.isArray(tools.definitions) ||
       tools.definitions.length >
-        (input.provider === "codex" && input.model
-          ? nativeToolLimit
-          : defaultToolLimit) ||
+        (input.model ? nativeToolLimit : defaultToolLimit) ||
       JSON.stringify(tools).length > 1_000_000
     )
       throw new Error("invalid_tools");
@@ -869,7 +867,7 @@ export class DeviceHost {
       item.models = inspection.models;
       item.capabilities = {
         ...inspection.capabilities,
-        ...(key === "codex" && inspection.nativeToolSearchModels?.length
+        ...(inspection.nativeToolSearchModels?.length
           ? {
               nativeToolSearch: {
                 models: inspection.nativeToolSearchModels,

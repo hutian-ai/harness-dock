@@ -72,6 +72,7 @@ export interface DshHostInput<TDelivery = unknown> {
 type RuntimeEnvironment = DshHostEnvironment & {
   patchPath?: string;
   receiptPatchPath?: string;
+  catalogPatchPath?: string;
   mcpServers?: AcpRuntimeOptions["mcpServers"];
 };
 const object = (value: unknown): Record<string, unknown> =>
@@ -103,6 +104,9 @@ export function createDshRuntime(
           ...(environment.patchPath ? ["--patch", environment.patchPath] : []),
           ...(environment.receiptPatchPath
             ? ["--patch", environment.receiptPatchPath]
+            : []),
+          ...(environment.catalogPatchPath
+            ? ["--patch", environment.catalogPatchPath]
             : []),
         ],
       },
@@ -284,6 +288,36 @@ export class DshHost<TDelivery = unknown> extends AcpSessionHost<
     super({
       agent: "dsh",
       prepare: prepareDshEnvironment,
+      async mountLargeCatalog(environment, server, directory) {
+        // ACP's stdio declaration has no toolLoading option. Use the native
+        // client overlay for this process only. The bridge owns its lifetime.
+        const catalogPatchPath = join(directory, "caller-mcp.json");
+        const plugin = {
+          id: "harness-dock-caller-mcp",
+          name: "@deepseek-ai/dsh-mcp-client",
+          config: {
+            serverName: server.name,
+            transport: "stdio",
+            command: server.command,
+            args: server.args,
+            env: Object.fromEntries(
+              server.env.map(({ name, value }) => [name, value]),
+            ),
+            cwd: environment.cwd,
+            failOnStartupError: true,
+            toolLoading: "on-demand",
+          },
+        };
+        await writeFile(
+          catalogPatchPath,
+          JSON.stringify([{ insert: [plugin] }]),
+          {
+            mode: 0o600,
+            flag: "wx",
+          },
+        );
+        return { ...environment, catalogPatchPath };
+      },
       runtime: runtimeFactory,
       inspect: inspection,
       async inspectModelOptions(snapshot, select, signal) {

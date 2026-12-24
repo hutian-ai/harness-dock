@@ -184,8 +184,14 @@ function createDshAdapter(
         }),
         signal,
       );
+      const models = inspection.models.map((model) => model.id);
       return {
-        models: inspection.models.map((model) => model.id),
+        models,
+        // The ACP interface does not advertise the installed native client's
+        // loading modes. Keep unknown versions on the ordinary catalog.
+        ...(provider.version === "0.3.0-rc.4"
+          ? { nativeToolSearchModels: models }
+          : {}),
         inspection,
         capabilities: {
           protocol: "acp",
@@ -278,8 +284,12 @@ function createZcodeAdapter(
         }),
         signal,
       );
+      const models = inspection.models.map((model) => model.id);
       return {
-        models: inspection.models.map((model) => model.id),
+        models,
+        ...(inspection.mcpCapabilities.localToolSearch
+          ? { nativeToolSearchModels: models }
+          : {}),
         inspection,
         capabilities: {
           protocol: "acp",

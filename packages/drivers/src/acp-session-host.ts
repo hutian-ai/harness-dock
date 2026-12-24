@@ -28,7 +28,7 @@ export interface AcpInspection {
   currentModelId?: string;
   configOptions: unknown[];
   sessionResume: boolean;
-  mcpCapabilities: { http: boolean };
+  mcpCapabilities: { http: boolean; localToolSearch?: boolean };
 }
 
 export interface AcpHostEnvironment {
@@ -40,6 +40,11 @@ export interface AcpHostEnvironment {
 export interface AcpHostDialect<E extends AcpHostEnvironment> {
   agent: string;
   prepare(environment: E): Promise<E>;
+  mountLargeCatalog?(
+    environment: E,
+    server: McpServerStdio,
+    directory: string,
+  ): Promise<E>;
   runtime: (
     environment: E,
     command?: string[],
@@ -360,27 +365,39 @@ export class AcpSessionHost<E extends AcpHostEnvironment, TDelivery = unknown> {
               tools: input.tools.definitions,
             })
           : null;
-        this.#session = {
-          key,
-          sessionKey: randomUUID(),
-          bridge,
-          lifetime,
-          runtime: this.dialect.runtime(
-            {
-              ...environment,
-              mcpServers: bridge
-                ? [...deviceServers, bridge.descriptor]
-                : deviceServers,
-            },
-            undefined,
-            {
+        try {
+          // The caller bridge must be registered exactly once. Device-owned
+          // servers keep their normal ACP declarations in both modes.
+          let mounted: E = { ...environment, mcpServers: deviceServers };
+          if (bridge) {
+            if (
+              input.tools.definitions.length > 100 &&
+              this.dialect.mountLargeCatalog
+            )
+              mounted = await this.dialect.mountLargeCatalog(
+                mounted,
+                bridge.descriptor,
+                bridge.directory,
+              );
+            else mounted.mcpServers = [...deviceServers, bridge.descriptor];
+          }
+          this.#session = {
+            key,
+            sessionKey: randomUUID(),
+            bridge,
+            lifetime,
+            runtime: this.dialect.runtime(mounted, undefined, {
               onAcpMessage: (direction, value) => {
                 this.#initialization.observe(direction, value);
                 this.#observe(direction, value);
               },
-            },
-          ),
-        };
+            }),
+          };
+        } catch (error) {
+          lifetime.abort();
+          await bridge?.close();
+          throw error;
+        }
       }
       const session = this.#session;
       if (session.sessionId && input.resumeThreadId !== session.sessionId)
