@@ -22,7 +22,7 @@ const label = (value: unknown): string | null =>
   typeof value === "string" &&
   value.trim().length > 0 &&
   value.length <= 500 &&
-  !/[\u0000-\u001f]/u.test(value)
+  ![...value].some((char) => char < " ")
     ? value
     : null;
 const strings = (value: unknown): string[] =>

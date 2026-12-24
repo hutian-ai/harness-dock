@@ -74,7 +74,9 @@
     applyTheme(theme);
     try {
       localStorage.setItem("dock-theme", theme);
-    } catch (e) {}
+    } catch {
+      // Keep the selected theme for this page if storage is unavailable.
+    }
   });
   var toast = document.querySelector(".toast"),
     timer;
@@ -110,7 +112,7 @@
         setTimeout(function () {
           button.textContent = "复制";
         }, 1800);
-      } catch (e) {
+      } catch {
         notify("复制未成功，请选择代码手动复制");
       }
     });
@@ -120,7 +122,7 @@
     results = document.getElementById("search-results"),
     indexPromise,
     current = -1;
-  function escape(text) {
+  function escapeHtml(text) {
     var span = document.createElement("span");
     span.textContent = text;
     return span.innerHTML;
@@ -213,15 +215,15 @@
                   base +
                   (p.slug ? p.slug + "/" : "") +
                   '"><div><strong>' +
-                  escape(p.title) +
+                  escapeHtml(p.title) +
                   "</strong><p>" +
-                  escape(summary) +
+                  escapeHtml(summary) +
                   '</p></div><span aria-hidden="true">↗</span></a>'
                 );
               })
               .join("")
           : '<div class="empty-search">没有匹配结果，试试“安装”“审批”或“unknown”。</div>');
-    } catch (e) {
+    } catch {
       results.innerHTML =
         '<div class="empty-search">搜索索引暂时不可用。请通过 HTTP 预览或部署后使用。</div>';
     }

@@ -213,7 +213,8 @@ function modelEfforts(options: Record<string, unknown>[]) {
   const setting = options.find((option) => option.id === "reasoning_effort");
   // An empty ACP value means "provider default", not a selectable effort.
   const efforts = [...new Set(choices(setting?.options))].filter(
-    (id) => id.trim() && id.length <= 100 && !/[\u0000-\u001f]/u.test(id),
+    (id) =>
+      id.trim() && id.length <= 100 && ![...id].some((char) => char < " "),
   );
   const current = setting?.currentValue;
   return {
@@ -253,7 +254,8 @@ function inspection(
     !models.includes(model.currentValue) ||
     models.length > 256 ||
     models.some(
-      (id) => !id.trim() || id.length > 500 || /[\u0000-\u001f]/u.test(id),
+      (id) =>
+        !id.trim() || id.length > 500 || [...id].some((char) => char < " "),
     )
   )
     throw new Error("dsh_inspection_invalid");

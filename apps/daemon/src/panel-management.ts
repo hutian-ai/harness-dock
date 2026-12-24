@@ -328,7 +328,7 @@ async function panelReleaseMetadata(
         typeof manifest.version !== "string" ||
         !manifest.version ||
         manifest.version.length > 128 ||
-        /[\u0000-\u001f]/u.test(manifest.version)
+        [...manifest.version].some((c) => c.charCodeAt(0) < 32)
       )
         return undefined;
       return {

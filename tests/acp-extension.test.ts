@@ -78,6 +78,7 @@ else {send(q.id,{method:q.method});if(q.method==='_test/finish')send(prompt,{sto
       });
       const drain = (async () => {
         for await (const _ of turn.events) {
+          // Drain events so the prompt can finish.
         }
       })();
       await turn.promptStarted;

@@ -103,7 +103,8 @@ function safeRelative(path: string): string[] {
         part === ".." ||
         part.includes("\0") ||
         (process.platform === "win32" &&
-          (/[<>:"|?*\x00-\x1f]/u.test(part) ||
+          (/[<>:"|?*]/u.test(part) ||
+            [...part].some((char) => char < " ") ||
             /[. ]$/u.test(part) ||
             /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(
               part,

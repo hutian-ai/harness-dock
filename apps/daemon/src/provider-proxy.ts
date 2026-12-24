@@ -58,7 +58,7 @@ export async function discoverProxyDefaults(
     if (!stdout.startsWith("<dictionary> {"))
       throw new Error("system_proxy_unavailable");
     const fields = Object.fromEntries(
-      [...stdout.matchAll(/^  (\w+) : (.+)$/gmu)].map((match) => [
+      [...stdout.matchAll(/^ {2}(\w+) : (.+)$/gmu)].map((match) => [
         match[1]!,
         match[2]!,
       ]),
@@ -90,7 +90,7 @@ export async function discoverProxyDefaults(
         `${scheme}://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
     }
     const exceptions =
-      /ExceptionList : <array> \{([\s\S]*?)\n  \}/u.exec(stdout)?.[1] ?? "";
+      /ExceptionList : <array> \{([\s\S]*?)\n {2}\}/u.exec(stdout)?.[1] ?? "";
     const bypass = [...exceptions.matchAll(/^\s*\d+ : (.+)$/gmu)].map((match) =>
       match[1]!.replace(/^\*\./u, "."),
     );

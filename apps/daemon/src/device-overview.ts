@@ -43,7 +43,7 @@ const text = (value: unknown): string | undefined =>
   typeof value === "string" &&
   value.length > 0 &&
   value.length <= 500 &&
-  !/[\u0000-\u001f]/u.test(value)
+  ![...value].some((char) => char < " ")
     ? value
     : undefined;
 

@@ -105,7 +105,7 @@ const identity = (value: unknown): string => {
     typeof value !== "string" ||
     !value ||
     value.length > 500 ||
-    /[\u0000-\u001f]/u.test(value)
+    [...value].some((char) => char < " ")
   )
     throw new Error("invalid_identity");
   return value;
@@ -1291,6 +1291,7 @@ export class DeviceHost {
                 let permissionTail = Promise.resolve();
                 let started = false;
                 let writerBusy = false;
+                let persistenceFailure: { cause: unknown } | undefined;
                 const finishNativeStartup = startStartupSpan(
                   input.runId,
                   "device_native_start",
@@ -1519,7 +1520,7 @@ export class DeviceHost {
                         this.#store.save(record);
                       } catch (failure) {
                         this.#persistenceFailed = true;
-                        throw failure;
+                        persistenceFailure = { cause: failure };
                       }
                     }
                     // Delivery reporting failure never upgrades Provider evidence or retransmits a callback.
@@ -1554,6 +1555,7 @@ export class DeviceHost {
                     this.#armIdleTimer();
                   }
                 }
+                if (persistenceFailure) throw persistenceFailure.cause;
                 if (writerBusy) throw new Error("session_busy");
                 return { provider: input.provider, result: record.result };
               })();

@@ -31,7 +31,7 @@ export async function generateDeployment(
     domain = url.hostname;
   if (!/^[a-zA-Z0-9.-]+$/.test(domain))
     throw new Error("deployment_profile_requires_dns_name");
-  if (/[\x00-\x1f\x7f]/.test(file))
+  if ([...file].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127))
     throw new Error("invalid_deployment_config_path");
   const proxyPort = Number(url.port || "443");
   if (!proxyPort) throw new Error("deployment_proxy_requires_fixed_port");

@@ -9,7 +9,7 @@ import {
   openSync,
   readSync,
   renameSync,
-  unlinkSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -55,7 +55,7 @@ const modelValid = (value: unknown) =>
   (typeof value === "string" &&
     value.length > 0 &&
     value.length <= 500 &&
-    !/[\u0000-\u001f]/u.test(value));
+    ![...value].some((char) => char < " "));
 const codeValid = (value: unknown) =>
   value === undefined ||
   (typeof value === "string" && /^[a-z][a-z0-9_:-]{0,127}$/u.test(value));
@@ -380,12 +380,7 @@ export class DeviceSelfTest {
       }
     } finally {
       if (fd !== undefined) closeSync(fd);
-      if (created)
-        try {
-          unlinkSync(pending);
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        }
+      if (created) rmSync(pending, { force: true });
     }
   }
 }

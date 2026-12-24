@@ -291,6 +291,6 @@ export type DeviceRequestParams<M extends DeviceMethod> =
 export type DeviceRequestResult<M extends DeviceMethod> =
   DeviceRequestMap[M]["result"];
 export type DeviceRequestArgs<M extends DeviceMethod> =
-  {} extends DeviceRequestParams<M>
+  Record<string, never> extends DeviceRequestParams<M>
     ? [params?: DeviceRequestParams<M>, timeoutMs?: number]
     : [params: DeviceRequestParams<M>, timeoutMs?: number];
