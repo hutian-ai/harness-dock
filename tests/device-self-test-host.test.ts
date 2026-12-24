@@ -1,3 +1,4 @@
+import { providerKeys } from "../packages/drivers/src/discovery.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -77,7 +78,12 @@ async function fixture(
     endpoint: "ws://127.0.0.1:1/",
     cwd: root,
     stateDir: join(root, "state"),
-    providers: { codex: { executable, home: root }, dsh: { disabled: true } },
+    providers: {
+      ...Object.fromEntries(
+        providerKeys.map((key) => [key, { disabled: true }]),
+      ),
+      codex: { executable, home: root },
+    },
   };
   const inputs: CodexHostInput<unknown>[] = [],
     runPorts = new Map<string, number>(),
