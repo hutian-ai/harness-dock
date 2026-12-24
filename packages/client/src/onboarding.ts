@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { readFile, stat, lstat } from "node:fs/promises";
+import { dirname, resolve, isAbsolute } from "node:path";
+import { hardwareIdentity } from "@harness-dock/protocol/hardware";
 import { createInterface } from "node:readline/promises";
 import {
   assertEndpoint,
@@ -37,20 +38,51 @@ export async function loadClientOptions(
   if (
     Object.keys(input).some(
       (key) =>
-        !["clientId", "token", "endpoint", "caFile", "lan"].includes(key),
+        ![
+          "clientId",
+          "token",
+          "identityFile",
+          "endpoint",
+          "caFile",
+          "lan",
+        ].includes(key),
     ) ||
     typeof input.endpoint !== "string" ||
-    typeof input.token !== "string" ||
-    input.token.length < 32 ||
+    (input.identityFile !== undefined
+      ? typeof input.identityFile !== "string" ||
+        !isAbsolute(input.identityFile) ||
+        input.token !== undefined
+      : typeof input.token !== "string" || input.token.length < 32) ||
     (input.caFile !== undefined && typeof input.caFile !== "string") ||
     (input.lan !== undefined && typeof input.lan !== "boolean")
   )
     throw new Error("invalid_client_file");
   id.parse(input.clientId);
   assertEndpoint(input.endpoint);
+  let identity;
+  if (typeof input.identityFile === "string") {
+    const info = await lstat(input.identityFile);
+    if (
+      !info.isFile() ||
+      info.size > 16384 ||
+      (process.platform !== "win32" &&
+        (info.mode & 0o077 || info.uid !== process.getuid?.()))
+    )
+      throw new Error("invalid_application_key_permissions");
+    try {
+      const key = record(
+        JSON.parse(await readFile(input.identityFile, "utf8")),
+      );
+      if (key.clientId !== input.clientId || key.endpoint !== input.endpoint)
+        throw new Error();
+      identity = hardwareIdentity.parse(key.identity);
+    } catch {
+      throw new Error("invalid_application_identity");
+    }
+  }
   return {
     clientId: input.clientId as string,
-    token: input.token,
+    ...(identity ? { identity } : { token: input.token as string }),
     endpoint: input.endpoint,
     ...(input.lan !== undefined ? { lan: input.lan } : {}),
     ...(input.caFile

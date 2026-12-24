@@ -36,10 +36,16 @@ import {
   SERVER_PROTOCOL_VERSION,
 } from "./server-protocol.ts";
 
+import {
+  sessionCertificate,
+  hardwareIdentity,
+  type HardwareIdentity,
+} from "@harness-dock/protocol/hardware";
 export interface ServerClientOptions {
   endpoint: string;
   clientId: string;
-  token: string;
+  token?: string;
+  identity?: HardwareIdentity;
   ca?: string;
   connectTimeoutMs?: number;
   /** Set false to keep all device traffic on the server connection. */
@@ -197,7 +203,16 @@ export class ServerClient {
   constructor(private readonly options: ServerClientOptions) {
     assertEndpoint(options.endpoint);
     id.parse(options.clientId);
-    if (typeof options.token !== "string" || options.token.length < 32)
+    if (options.identity !== undefined) {
+      const identity = hardwareIdentity.parse(options.identity);
+      if (
+        options.token !== undefined ||
+        !options.endpoint.startsWith("wss://") ||
+        new URL(options.endpoint.replace(/^wss:/, "https:")).origin !==
+          identity.origin
+      )
+        throw new DockError("invalid_application_identity");
+    } else if (typeof options.token !== "string" || options.token.length < 32)
       throw new DockError("weak_token");
     const timeout = options.connectTimeoutMs ?? 20_000;
     rpcTimeout(timeout);
@@ -262,9 +277,32 @@ export class ServerClient {
   }
   private connect(): void {
     if (this.closed) return;
+    const { identity, clientId, endpoint, ca } = this.options;
+    if (!identity) return this.open();
+    void sessionCertificate(clientId, endpoint, identity, ca, "application")
+      .then((tls) => {
+        if (!this.closed) this.open(tls);
+      })
+      .catch(() => {
+        if (this.closed) return;
+        this.lastConnectionError = new DockError(
+          "application_certificate_unavailable",
+        );
+        this.reconnect();
+      });
+  }
+  private reconnect() {
+    if (!this.closed)
+      this.retry = setTimeout(
+        () => this.connect(),
+        Math.min(250 * 2 ** Math.min(this.attempts++, 5), 5000),
+      );
+  }
+  private open(tls?: Awaited<ReturnType<typeof sessionCertificate>>): void {
     const socket = new WebSocket(this.options.endpoint, {
+      ...tls,
       headers: {
-        authorization: `Bearer ${this.options.token}`,
+        ...(tls ? {} : { authorization: `Bearer ${this.options.token}` }),
         "x-dock-client": this.options.clientId,
         [SERVER_PROTOCOL_HEADER]: String(SERVER_PROTOCOL_VERSION),
       },
@@ -415,11 +453,7 @@ export class ServerClient {
       this.connection = undefined;
       for (const node of this.nodes.values())
         this.update({ ...node.summary(), connected: false });
-      if (!this.closed)
-        this.retry = setTimeout(
-          () => this.connect(),
-          Math.min(250 * 2 ** Math.min(this.attempts++, 5), 5_000),
-        );
+      this.reconnect();
     });
   }
   async request<T>(

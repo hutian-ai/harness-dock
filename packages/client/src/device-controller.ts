@@ -42,7 +42,16 @@ export type DeviceRequestHandler = (
 ) => unknown | Promise<unknown>;
 
 export interface DeviceControllerOptions {
-  nodes: readonly { nodeId: string; token: string; label?: string }[];
+  nodes: readonly {
+    nodeId: string;
+    token?: string;
+    label?: string;
+    bindingId?: string;
+  }[];
+  verifyDeviceCertificate?: (
+    nodeId: string,
+    request: IncomingMessage,
+  ) => boolean;
   host?: string;
   port?: number;
   tls?: { key: string; cert: string };
@@ -215,20 +224,29 @@ export class DeviceController {
   readonly ready: Promise<void>;
   constructor(options: DeviceControllerOptions) {
     const limits = deviceTransportLimits(options.transportLimits);
+    const bound = new Set<string>();
     const tokens = new Map<string, Buffer>();
     const distinctTokens = new Set<string>();
     for (const entry of options.nodes) {
       id.parse(entry.nodeId);
-      if (entry.token.length < 32) throw new DockError("weak_token");
       if (this.nodes.has(entry.nodeId)) throw new DockError("duplicate_node");
-      if (distinctTokens.has(entry.token))
-        throw new DockError("duplicate_node_token");
       this.nodes.set(
         entry.nodeId,
         new DevicePeer(entry.nodeId, entry.label, limits),
       );
-      tokens.set(entry.nodeId, Buffer.from(`Bearer ${entry.token}`));
-      distinctTokens.add(entry.token);
+      if (entry.bindingId !== undefined) {
+        id.parse(entry.bindingId);
+        if (!options.verifyDeviceCertificate)
+          throw new DockError("missing_device_verifier");
+        bound.add(entry.nodeId);
+      } else {
+        if (!entry.token || entry.token.length < 32)
+          throw new DockError("weak_token");
+        if (distinctTokens.has(entry.token))
+          throw new DockError("duplicate_node_token");
+        tokens.set(entry.nodeId, Buffer.from(`Bearer ${entry.token}`));
+        distinctTokens.add(entry.token);
+      }
     }
     const host = options.host ?? "127.0.0.1";
     if (!isLoopback(host) && !options.tls) throw new DockError("tls_required");
@@ -240,7 +258,17 @@ export class DeviceController {
       response.writeHead(404).end();
     };
     this.listener = options.tls
-      ? createHttpsServer({ ...options.tls, minVersion: "TLSv1.2" }, notFound)
+      ? createHttpsServer(
+          {
+            ...options.tls,
+            minVersion: "TLSv1.2",
+            // Mixed migrations: exact client leaf pins are checked per node at upgrade.
+            ...(bound.size
+              ? { requestCert: true, rejectUnauthorized: false }
+              : {}),
+          },
+          notFound,
+        )
       : createHttpServer(notFound);
     this.server = new WebSocketServer({
       server: this.listener,
@@ -255,15 +283,18 @@ export class DeviceController {
         return (
           !this.closing &&
           req.headers.origin === undefined &&
-          Boolean(
-            expected &&
-            actual.length === expected.length &&
-            timingSafeEqual(actual, expected),
-          ) &&
           req.headers[DEVICE_PROTOCOL_HEADER] ===
             String(DEVICE_PROTOCOL_VERSION) &&
           id.safeParse(req.headers["x-dock-daemon"]).success &&
-          this.nodes.get(nodeId)?.connected === false
+          this.nodes.get(nodeId)?.connected === false &&
+          (bound.has(nodeId)
+            ? req.headers.authorization === undefined &&
+              options.verifyDeviceCertificate!(nodeId, req)
+            : Boolean(
+                expected &&
+                actual.length === expected.length &&
+                timingSafeEqual(actual, expected),
+              ))
         );
       },
     });
