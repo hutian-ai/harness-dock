@@ -1,7 +1,16 @@
+import { constants } from "node:zlib";
 import { DockError, id, type DeviceNodeSummary } from "@harness-dock/protocol";
 
 export const SERVER_PROTOCOL_VERSION = 1;
 export const SERVER_PROTOCOL_HEADER = "x-dock-server-version";
+// Recover the Base64 expansion on large frames without searching for matches
+// in already-compressed images or retaining a dictionary across requests.
+export const SERVER_COMPRESSION = {
+  clientNoContextTakeover: true,
+  serverNoContextTakeover: true,
+  threshold: 64 * 1024,
+  zlibDeflateOptions: { strategy: constants.Z_HUFFMAN_ONLY },
+};
 export const SERVER_MAX_NODES = 128;
 export const SERVER_MAX_CLIENTS = 16;
 export const SERVER_DEVICE_METHODS = new Set([

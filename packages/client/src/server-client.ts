@@ -29,6 +29,7 @@ import {
   record,
   rpcTimeout,
   SERVER_CALLBACK_METHOD,
+  SERVER_COMPRESSION,
   SERVER_DEVICE_METHODS,
   SERVER_MAX_NODES,
   SERVER_PROTOCOL_HEADER,
@@ -271,7 +272,7 @@ export class ServerClient {
       rejectUnauthorized: true,
       handshakeTimeout: 10_000,
       maxPayload: DEVICE_TRANSPORT_LIMITS.messageBytes,
-      perMessageDeflate: false,
+      perMessageDeflate: SERVER_COMPRESSION,
     });
     const transport = new DeviceTransport(socket, this.inbound);
     const server = new JSONRPCServer({ errorListener: () => {} });

@@ -19,6 +19,7 @@ import {
   record,
   rpcTimeout,
   SERVER_CALLBACK_METHOD,
+  SERVER_COMPRESSION,
   SERVER_DEVICE_METHODS,
   SERVER_PROTOCOL_HEADER,
   SERVER_PROTOCOL_VERSION,
@@ -156,7 +157,7 @@ export class DockServer {
       server: this.listener,
       path: "/",
       maxPayload: DEVICE_TRANSPORT_LIMITS.messageBytes,
-      perMessageDeflate: false,
+      perMessageDeflate: SERVER_COMPRESSION,
       verifyClient: ({ req }: { req: IncomingMessage }) => {
         const clientId = req.headers["x-dock-client"];
         const slot =
