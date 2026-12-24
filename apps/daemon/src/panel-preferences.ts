@@ -3,6 +3,8 @@ import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import {
+  isProviderKey,
+  type ProviderKey,
   assertWindowsPrivatePath,
   protectWindowsDirectory,
 } from "@harness-dock/drivers";
@@ -11,7 +13,7 @@ import { withOperationOwner } from "./operation-owner.ts";
 
 export interface PendingTest {
   config: string;
-  provider: "codex" | "dsh" | "zcode";
+  provider: ProviderKey;
   id: string;
 }
 export type PanelAppearance = "system" | "light" | "dark";
@@ -79,7 +81,7 @@ function pending(value: unknown): PendingTest | undefined {
     !isAbsolute(item.config ?? "") ||
     item.config.includes("\0") ||
     !id.safeParse(item.id).success ||
-    !["codex", "dsh", "zcode"].includes(item.provider) ||
+    !isProviderKey(item.provider) ||
     Object.keys(item).some((key) => !["config", "provider", "id"].includes(key))
   )
     throw new Error("invalid_panel_preferences");
@@ -89,7 +91,7 @@ function pending(value: unknown): PendingTest | undefined {
 export async function panelPreferences(
   operation: PanelPreferenceOperation,
   config: string,
-  provider?: "codex" | "dsh" | "zcode",
+  provider?: ProviderKey,
   testId?: string,
   home = homedir(),
   appearance?: PanelAppearance,

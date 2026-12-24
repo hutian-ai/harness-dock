@@ -68,6 +68,7 @@ pub(super) fn provider_name(provider: &Value) -> String {
 fn provider_artwork(key: &str) -> Option<(&'static [u8], &'static [u8])> {
     let mark: &[u8] = match key {
         "codex" => include_bytes!("../../Resources/codex.svg"),
+        "doubao" => include_bytes!("../../Resources/doubao.svg"),
         "dsh" => include_bytes!("../../Resources/dsh.svg"),
         "zcode" => {
             return Some((

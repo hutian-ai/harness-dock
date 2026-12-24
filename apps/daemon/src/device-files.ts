@@ -1,3 +1,4 @@
+import { providerKeys } from "@harness-dock/drivers";
 import type { OutputChunk, OutputManifest } from "@harness-dock/protocol";
 import type { FileHandle } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -621,9 +622,7 @@ export async function forgetSessionDirectories(
   const key = digest(sessionKey);
   for (const parts of [
     ["sessions", key],
-    ["providers", "codex", key],
-    ["providers", "dsh", key],
-    ["providers", "zcode", key],
+    ...providerKeys.map((provider) => ["providers", provider, key]),
   ])
     await removeManagedDirectory(stateDir, join(stateDir, ...parts));
 }

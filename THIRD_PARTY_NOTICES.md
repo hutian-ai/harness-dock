@@ -59,7 +59,7 @@ retained with the applicable license text. The packaging step verifies these
 files and refuses a missing notice supplement rather than shipping an empty
 notice entry. Review this supplement when updating Cargo.lock.
 
-The Codex and DeepSeek identification artwork retains the Lobe Icons MIT notice
+The Codex, DeepSeek and Doubao identification artwork retains the Lobe Icons MIT notice
 and brand attribution in `apps/gpui-panel/Resources/README.md`. The artwork does
 not imply endorsement or transfer brand rights.
 

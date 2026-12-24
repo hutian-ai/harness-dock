@@ -52,6 +52,8 @@ async function fixture(
       providers: {
         codex: { executable: codex, home: root },
         dsh: { executable: dsh, home: root },
+        zcode: { disabled: true },
+        doubao: { disabled: true },
       },
     },
     createProviderAdapters(

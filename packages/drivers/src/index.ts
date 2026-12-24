@@ -49,12 +49,14 @@ export {
   discoverProviders,
   installationStamp,
   providerKeys,
+  isProviderKey,
   type ProviderKey,
   type ProviderOverride,
   type ProviderDiscoveryOptions,
   type DiscoveredProvider,
 } from "./discovery.ts";
 export { discoverCodexInstallation } from "./codex-environment.ts";
+export { discoverDoubaoInstallation } from "./doubao-environment.ts";
 export { discoverDshInstallation } from "./dsh-environment.ts";
 export {
   DshHost,

@@ -127,7 +127,10 @@ export async function deviceDiagnostics(
         check: `${provider.key}_installation`,
         state: provider.status === "installed" ? "pass" : "unknown",
         detail: `${provider.displayName} ${provider.status}${provider.version ? ` (${provider.version})` : ""}.`,
-        next: `Use the native installation/login. Set providers.${provider.key}.executable/home locally if discovery is ambiguous.`,
+        next:
+          provider.key === "doubao"
+            ? "Install @bytedance/doubao-cli and run doubao login. Set providers.doubao.executable if needed."
+            : `Use the native installation/login. Set providers.${provider.key}.executable/home locally if discovery is ambiguous.`,
       });
     for (const provider of providers.filter(
       (item) => item.status !== "disabled",

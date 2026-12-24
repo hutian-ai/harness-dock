@@ -125,7 +125,7 @@ export function providerDetails(value: {
     modelsTruncated: models.length > 128,
     defaults: {
       model: models.some((item) => item.id === model) ? model : null,
-      effort: current("reasoning_effort"),
+      effort: current("reasoning_effort") ?? current("effort"),
       mode: permissionModes.some((item) => item.id === mode) ? mode : null,
       sandbox: label(config.sandbox),
       approvalPolicy: label(config.approvalPolicy),
