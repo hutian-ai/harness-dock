@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 export const invitationEnvelope = z.strictObject({
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
+  bindingId: z.uuid().optional(),
   nodeId: z.uuid(),
   nonce: z.string().regex(/^[a-f0-9]{64}$/),
   expiresAt: z.number().int().positive(),
@@ -80,7 +81,12 @@ export function parseInvitationLink(input: string, now = Date.now()) {
   } catch {
     throw new Error("invalid_invitation");
   }
-  if (envelope.origin !== origin.origin) throw new Error("invalid_invitation");
+  if (
+    (envelope.version === 2) !== Boolean(envelope.bindingId) ||
+    (envelope.version === 2 && origin.protocol !== "https:") ||
+    envelope.origin !== origin.origin
+  )
+    throw new Error("invalid_invitation");
   let endpoint: URL;
   try {
     endpoint = new URL(envelope.endpoint);
@@ -95,7 +101,9 @@ export function parseInvitationLink(input: string, now = Date.now()) {
     endpoint.hash ||
     endpoint.hostname !== origin.hostname ||
     endpoint.protocol !== (origin.protocol === "https:" ? "wss:" : "ws:") ||
-    (origin.protocol === "https:" && endpoint.port !== origin.port)
+    (envelope.version === 1 &&
+      origin.protocol === "https:" &&
+      endpoint.port !== origin.port)
   )
     throw new Error("invalid_invitation");
   if (envelope.expiresAt <= now) throw new Error("invitation_expired");
@@ -108,4 +116,39 @@ export function parseInvitationLink(input: string, now = Date.now()) {
     redeemUrl: new URL("/invitations/redeem", origin).href,
     server: origin.host,
   };
+}
+
+// Bind a fresh TLS public key to one hardware identity and one server challenge.
+export function deviceCertificateProof(
+  nodeId: string,
+  bindingId: string,
+  challenge: string,
+  sessionKey: string,
+) {
+  return Buffer.from(
+    JSON.stringify([
+      "harness-dock-device-mtls-v1",
+      nodeId,
+      bindingId,
+      challenge,
+      sessionKey,
+    ]),
+  );
+}
+
+export function applicationCertificateProof(
+  clientId: string,
+  bindingId: string,
+  challenge: string,
+  sessionKey: string,
+) {
+  return Buffer.from(
+    JSON.stringify([
+      "harness-dock-application-mtls-v1",
+      clientId,
+      bindingId,
+      challenge,
+      sessionKey,
+    ]),
+  );
 }
