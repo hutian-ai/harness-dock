@@ -246,9 +246,15 @@ importers:
       '@harness-dock/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@peculiar/x509':
+        specifier: 3.1.0
+        version: 3.1.0(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
       json-rpc-2.0:
         specifier: 1.8.1
         version: 1.8.1
+      reflect-metadata:
+        specifier: 0.2.2
+        version: 0.2.2
       ws:
         specifier: 8.23.0
         version: 8.23.0
@@ -778,6 +784,89 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@peculiar/asn1-asym-key@3.1.1':
+    resolution: {integrity: sha512-CvCql8LPSOEm/PmM03L39x1Lled07px0ETgjT+1WfeNqaYBBaXKkPxa1yA1QxZimpj0OjQKBvbixfsBK7/5JFQ==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      '@peculiar/asn1-schema': ^3.1.1
+
+  '@peculiar/asn1-cms@3.1.1':
+    resolution: {integrity: sha512-oY8ZqS3AynZOxG1qgD9j4+CSn45xbT6kvda/UG5D37B0u1Iw1HOshhNvgg5MOcrFYugKoM1F/xBoZM0X4xKXjQ==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      '@peculiar/asn1-schema': ^3.1.1
+
+  '@peculiar/asn1-csr@3.1.1':
+    resolution: {integrity: sha512-4E1GNxlLIWeliqcAnoTmstIVZ34eCVwLCPr4LcdjN8SevNS6sH/UHN7ow7k2POINfF+y2a9fleXLVXsWY3SoZQ==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      '@peculiar/asn1-schema': ^3.1.1
+
+  '@peculiar/asn1-ecc@3.1.1':
+    resolution: {integrity: sha512-CA73M+bGwJrmdHRTHRifZJNWrsMk4qy9GJPJIF7xdDC9aRzCLCNskzeEYq9qJ+g5pY2k7C2gCS0BwZOxUjgUaw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      '@peculiar/asn1-schema': ^3.1.1
+
+  '@peculiar/asn1-pfx@3.1.1':
+    resolution: {integrity: sha512-bz7+e+C3Jw5+B/zfmk3q/FDrtUUjzxqdmlXGORR5sfnNj4WKzCPFgc90kqtCBe4xund42o/GEKxj68C1eRFtrQ==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      '@peculiar/asn1-schema': ^3.1.1
+
+  '@peculiar/asn1-pkcs8@3.1.1':
+    resolution: {integrity: sha512-C27Ln8xapNQUyGe3P3vWb0dHwZ55kDQZRNBQggfdQKfFCQrvBRWk6xm079DfXzvZoxUX3pPjRv2Zin/6QF+F3g==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      '@peculiar/asn1-schema': ^3.1.1
+
+  '@peculiar/asn1-pkcs9@3.1.1':
+    resolution: {integrity: sha512-DETUbXDXrEFrSETCFCHSkShsDMZ9SchxACK3r5uFx6vx8myYnDo+IWfnzX2rbXiA0ww2mRxlfnLAK1uE2E2xvg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      '@peculiar/asn1-schema': ^3.1.1
+
+  '@peculiar/asn1-rsa@3.1.1':
+    resolution: {integrity: sha512-ybE5wnsXmlUz+c4mrha96s5Dt6dAsyH7G3tGYGJp6WOsEb041yJqXMlWIYXnFkeOklOL4a7vcjNhPItQX16kvw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      '@peculiar/asn1-schema': ^3.1.1
+
+  '@peculiar/asn1-schema@3.1.1':
+    resolution: {integrity: sha512-VNGkl1UooawbnXXjz73CdQ0r33IjPibjEGMzBaY21iHx9k7QDqg8tsRFUs05iyKDtrlll+/wYlr3e54Iqs1dNA==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      asn1js: ^4.0.0
+
+  '@peculiar/asn1-x509-attr@3.1.1':
+    resolution: {integrity: sha512-5BkwXkSvt91G/zOkJ9VqYFIpLsjJN+W729P7SGDusQxHNzAHrNgxGear1/QeJsx52M2YHWuzyWdhGs+CkO9eSA==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      '@peculiar/asn1-schema': ^3.1.1
+
+  '@peculiar/asn1-x509-post-quantum@3.1.1':
+    resolution: {integrity: sha512-1SPNur3U2ppM9gK3D7cK+qCqeIqP59K2TpaM7Jw9OGHj8h3+GSvzOkKoGTDlWaSt9XNqQKrq4pEcEpp0Q18sIw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      '@peculiar/asn1-schema': ^3.1.1
+
+  '@peculiar/asn1-x509@3.1.1':
+    resolution: {integrity: sha512-aYlvNB0598KpFqMmlW/KfAMf7dk5kDvNMoJ3WUkX7xN62v5Zb95r3fduckNqOrtcNqdhir5fbdSYuTt0Q2DuaQ==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      '@peculiar/asn1-schema': ^3.1.1
+      asn1js: ^4.0.0
+
+  '@peculiar/utils@4.1.1':
+    resolution: {integrity: sha512-Iw+pcp/fKEmKFhM3GCBXWBnfI/KvgZiAnquogvkQf+ExvrVSaj6H0Exa3nU0LgyNRpgnOFyFFpm4T2jAcvbJ0Q==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+
+  '@peculiar/x509@3.1.0':
+    resolution: {integrity: sha512-wjrnCx9lwiRyusHZcNuujCDQ5hplsVyH0j8KMkVGWYb+UwfbgS/0vfDnE72OpUMRJ5/Snz2Tz75LjqvZF8+tWw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      '@peculiar/asn1-schema': ^3.0.0
+
   '@sec-ant/readable-stream@0.4.1':
     resolution: {integrity: sha512-831qok9r2t8AlxLko40y2ebgSDhenenCatLVeW/uBtnHPyhHOvG0C7TvfgecV+wHzIm5KUICgzmVpWS+IMEAeg==}
 
@@ -795,6 +884,10 @@ packages:
     resolution: {integrity: sha512-QPXGiNrCkL2TAfHHHvUUxejYRUWS5/R0YGEsaLjOrvhrR+tdtoT55zKsWqHUaGczVrKdrQ8w7jbI5ky7wbIiyg==}
     engines: {node: '>=22.13.0'}
     hasBin: true
+
+  asn1js@4.1.0:
+    resolution: {integrity: sha512-kcL7adqQpfp+n+18Hh43X5bmN97JSULs26OpJSycfQA6pWXxxPUgMZc+SqfmB3im32zno+u2qxCd7fTJxVai+A==}
+    engines: {node: ^20.19.0 || >=22.12.0}
 
   b4a@1.9.0:
     resolution: {integrity: sha512-dpfcF9fDNR6++cthXR67iyhgqWy9CBouAvIWhIntzBG6cvK/cnIPiZQjBwi/ZqjjBEDGfoNDtmB0kTjroOJ3pQ==}
@@ -1044,6 +1137,9 @@ packages:
   readable-stream@2.3.8:
     resolution: {integrity: sha512-8p0AUk4XODgIewSi0l8Epjs+EVnWiK7NoDIEGU0HhE7+ZyY8D1IMY7odu5lRrFXGg71L15KG8QrPmum45RTtdA==}
 
+  reflect-metadata@0.2.2:
+    resolution: {integrity: sha512-urBwgfrvVP/eAyXx4hluJivBKzuEbSQs9rKWCrCkbSxNv8mxPcUZKeuoF3Uy4mJl3Lwprp6yy5/39VWigZ4K6Q==}
+
   run-applescript@7.1.0:
     resolution: {integrity: sha512-DPe5pVFaAsinSaV6QjQ6gdiedWDcRCbUuiQfQa2wmWV7+xC9bGulGI8+TdRmoFkAPaBXk8CrAbnlY2ISniJ47Q==}
     engines: {node: '>=18'}
@@ -1093,10 +1189,17 @@ packages:
   text-decoder@1.2.7:
     resolution: {integrity: sha512-vlLytXkeP4xvEq2otHeJfSQIRyWxo/oZGEbXrtEEF9Hnmrdly59sUbzZ/QgyWuLYHctCHxFF4tRQZNQ9k60ExQ==}
 
+  tslib@1.14.1:
+    resolution: {integrity: sha512-Xni35NKzjgMrwevysHTCArtLDpPvye8zV/0E4EyYn43P7/7qvQwPh9BGkHewbMulVntbigmcT7rdX3BNo9wRJg==}
+
   tsx@4.23.15:
     resolution: {integrity: sha512-Yiex1Ovn8z2xPpOWckIiysV1SSyRMY9BkLF++q0yKiDxCqRhosKfMg3janKkiLBwZ5c/YryloKwGZcrEmtwxKw==}
     engines: {node: '>=18.0.0'}
     hasBin: true
+
+  tsyringe@4.10.0:
+    resolution: {integrity: sha512-axr3IdNuVIxnaK5XGEUFTu3YmAQ6lllgrvqfEoR16g/HGnYY/6We4oWENtAnzK6/LpJ2ur9PAb80RBt7/U4ugw==}
+    engines: {node: '>= 6.0.0'}
 
   typescript@6.0.3:
     resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
@@ -1478,6 +1581,113 @@ snapshots:
   '@oxlint/binding-win32-x64-msvc@1.94.0':
     optional: true
 
+  '@peculiar/asn1-asym-key@3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)':
+    dependencies:
+      '@peculiar/asn1-pkcs8': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/asn1-schema': 3.1.1(asn1js@4.1.0)
+      '@peculiar/asn1-x509': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+    transitivePeerDependencies:
+      - asn1js
+
+  '@peculiar/asn1-cms@3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)':
+    dependencies:
+      '@peculiar/asn1-schema': 3.1.1(asn1js@4.1.0)
+      '@peculiar/asn1-x509': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/asn1-x509-attr': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+    transitivePeerDependencies:
+      - asn1js
+
+  '@peculiar/asn1-csr@3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)':
+    dependencies:
+      '@peculiar/asn1-schema': 3.1.1(asn1js@4.1.0)
+      '@peculiar/asn1-x509': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+    transitivePeerDependencies:
+      - asn1js
+
+  '@peculiar/asn1-ecc@3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)':
+    dependencies:
+      '@peculiar/asn1-schema': 3.1.1(asn1js@4.1.0)
+      '@peculiar/asn1-x509': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+    transitivePeerDependencies:
+      - asn1js
+
+  '@peculiar/asn1-pfx@3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)':
+    dependencies:
+      '@peculiar/asn1-cms': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/asn1-pkcs8': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/asn1-rsa': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/asn1-schema': 3.1.1(asn1js@4.1.0)
+    transitivePeerDependencies:
+      - asn1js
+
+  '@peculiar/asn1-pkcs8@3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)':
+    dependencies:
+      '@peculiar/asn1-schema': 3.1.1(asn1js@4.1.0)
+      '@peculiar/asn1-x509': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+    transitivePeerDependencies:
+      - asn1js
+
+  '@peculiar/asn1-pkcs9@3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)':
+    dependencies:
+      '@peculiar/asn1-cms': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/asn1-pfx': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/asn1-pkcs8': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/asn1-schema': 3.1.1(asn1js@4.1.0)
+      '@peculiar/asn1-x509': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/asn1-x509-attr': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+    transitivePeerDependencies:
+      - asn1js
+
+  '@peculiar/asn1-rsa@3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)':
+    dependencies:
+      '@peculiar/asn1-schema': 3.1.1(asn1js@4.1.0)
+      '@peculiar/asn1-x509': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+    transitivePeerDependencies:
+      - asn1js
+
+  '@peculiar/asn1-schema@3.1.1(asn1js@4.1.0)':
+    dependencies:
+      '@peculiar/utils': 4.1.1
+      asn1js: 4.1.0
+
+  '@peculiar/asn1-x509-attr@3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)':
+    dependencies:
+      '@peculiar/asn1-schema': 3.1.1(asn1js@4.1.0)
+      '@peculiar/asn1-x509': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+    transitivePeerDependencies:
+      - asn1js
+
+  '@peculiar/asn1-x509-post-quantum@3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)':
+    dependencies:
+      '@peculiar/asn1-asym-key': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/asn1-schema': 3.1.1(asn1js@4.1.0)
+      '@peculiar/asn1-x509': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+    transitivePeerDependencies:
+      - asn1js
+
+  '@peculiar/asn1-x509@3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)':
+    dependencies:
+      '@peculiar/asn1-schema': 3.1.1(asn1js@4.1.0)
+      '@peculiar/utils': 4.1.1
+      asn1js: 4.1.0
+
+  '@peculiar/utils@4.1.1': {}
+
+  '@peculiar/x509@3.1.0(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)':
+    dependencies:
+      '@peculiar/asn1-cms': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/asn1-csr': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/asn1-ecc': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/asn1-pkcs9': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/asn1-rsa': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/asn1-schema': 3.1.1(asn1js@4.1.0)
+      '@peculiar/asn1-x509': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/asn1-x509-post-quantum': 3.1.1(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(asn1js@4.1.0)
+      '@peculiar/utils': 4.1.1
+      tsyringe: 4.10.0
+    transitivePeerDependencies:
+      - asn1js
+
   '@sec-ant/readable-stream@0.4.1': {}
 
   '@sindresorhus/merge-streams@4.0.0': {}
@@ -1503,6 +1713,10 @@ snapshots:
       - bare-abort-controller
       - bare-buffer
       - react-native-b4a
+
+  asn1js@4.1.0:
+    dependencies:
+      '@peculiar/utils': 4.1.1
 
   b4a@1.9.0: {}
 
@@ -1762,6 +1976,8 @@ snapshots:
       util-deprecate: 1.0.2
     optional: true
 
+  reflect-metadata@0.2.2: {}
+
   run-applescript@7.1.0: {}
 
   safe-buffer@5.1.2:
@@ -1829,11 +2045,17 @@ snapshots:
     transitivePeerDependencies:
       - react-native-b4a
 
+  tslib@1.14.1: {}
+
   tsx@4.23.15:
     dependencies:
       esbuild: 0.28.2
     optionalDependencies:
       fsevents: 2.3.3
+
+  tsyringe@4.10.0:
+    dependencies:
+      tslib: 1.14.1
 
   typescript@6.0.3: {}
 

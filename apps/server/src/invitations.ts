@@ -25,7 +25,8 @@ function unsigned(
   value: InvitationEnvelope,
 ): Omit<InvitationEnvelope, "signature"> {
   return {
-    version: 1,
+    version: value.version,
+    ...(value.bindingId ? { bindingId: value.bindingId } : {}),
     nodeId: value.nodeId,
     nonce: value.nonce,
     expiresAt: value.expiresAt,
@@ -59,15 +60,22 @@ export function createDeviceInvitation(
   if (url.port === "0")
     throw new Error("invitation_requires_fixed_public_endpoint");
   const origin = invitationOrigin(url.href).origin;
+  if (node.bindingId && url.protocol !== "https:")
+    throw new Error("device_mtls_requires_tls");
   const value = {
-    version: 1 as const,
+    ...(node.bindingId
+      ? { version: 2 as const, bindingId: node.bindingId }
+      : { version: 1 as const }),
     nodeId: node.nodeId,
     nonce: randomBytes(32).toString("hex"),
     expiresAt: now + ttl * 1000,
     origin,
     endpoint,
   };
-  const envelope = { ...value, signature: signature(value, node.token) };
+  const envelope = {
+    ...value,
+    signature: signature(value, node.invitationKey ?? node.token),
+  };
   const link = new URL("/connect", origin);
   link.hash = Buffer.from(JSON.stringify(envelope)).toString("base64url");
   return {
@@ -83,6 +91,7 @@ export async function redeemDeviceInvitation(
   config: ServerConfig,
   stateDir: string,
   now = Date.now(),
+  publicKey?: string,
 ) {
   let value: InvitationEnvelope;
   try {
@@ -94,10 +103,20 @@ export async function redeemDeviceInvitation(
     throw new Error("invitation_unavailable");
   }
   const node = config.nodes.find((entry) => entry.nodeId === value.nodeId);
-  if (!node || value.expiresAt <= now || value.expiresAt > now + 3_600_000)
+  if (
+    !node ||
+    node.bindingId !== value.bindingId ||
+    (value.version === 2) !== Boolean(node.bindingId) ||
+    Boolean(publicKey) !== Boolean(node.bindingId) ||
+    value.expiresAt <= now ||
+    value.expiresAt > now + 3_600_000
+  )
     throw new Error("invitation_unavailable");
   const actual = Buffer.from(value.signature, "hex"),
-    expected = Buffer.from(signature(unsigned(value), node.token), "hex");
+    expected = Buffer.from(
+      signature(unsigned(value), node.invitationKey ?? node.token),
+      "hex",
+    );
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected))
     throw new Error("invitation_unavailable");
   await mkdir(stateDir, { recursive: true, mode: 0o700 });
@@ -109,6 +128,16 @@ export async function redeemDeviceInvitation(
     owner.mode & 0o077
   )
     throw new Error("invitation_storage_unavailable");
+  if (node.bindingId) {
+    if (!publicKey) throw new Error("invitation_unavailable");
+    const { bindDevice } = await import("./device-certificates.ts");
+    await bindDevice(stateDir, node.nodeId, node.bindingId, publicKey);
+    return {
+      nodeId: node.nodeId,
+      bindingId: node.bindingId,
+      endpoint: value.endpoint,
+    };
+  }
   const name = createHash("sha256")
     .update(`${value.nodeId}:${value.nonce}`)
     .digest("hex");

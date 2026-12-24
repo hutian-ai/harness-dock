@@ -20,6 +20,8 @@ import {
 
 export type PairingCommand =
   | "list"
+  | "device-bind"
+  | "device-rebind"
   | "device-add"
   | "device-export"
   | "device-rotate"
@@ -30,6 +32,7 @@ export type PairingCommand =
   | "client-remove"
   | "grant";
 export interface PairingOptions {
+  deviceMtls?: boolean;
   nodeId?: string;
   clientId?: string;
   fromClientId?: string;
@@ -88,14 +91,16 @@ export async function managePairing(
         identity: undefined,
         output: undefined,
         revision: serverConfigRevision(config),
-        devices: config.nodes.map(({ nodeId, label }) => ({
+        devices: config.nodes.map(({ nodeId, label, bindingId }) => ({
+          ...(bindingId ? { authentication: "mtls", bindingId } : {}),
           nodeId,
           label,
           clientId: config.clients.find((client) =>
             client.nodeIds.includes(nodeId),
           )!.clientId,
         })),
-        clients: config.clients.map(({ clientId, nodeIds }) => ({
+        clients: config.clients.map(({ clientId, nodeIds, bindingId }) => ({
+          ...(bindingId ? { authentication: "mtls", bindingId } : {}),
           clientId,
           nodeIds,
         })),
@@ -118,22 +123,40 @@ export async function managePairing(
     };
     let credential: object | undefined;
     let identity: string | undefined;
+    function binding() {
+      if (!config.tls) {
+        if (
+          options.endpoint &&
+          config.publicEndpoint &&
+          config.publicEndpoint !== options.endpoint
+        )
+          throw new Error("endpoint_conflict");
+        config.publicEndpoint ??= options.endpoint;
+        config.proxyProof ??= secret();
+      }
+      return { bindingId: randomUUID(), invitationKey: secret() };
+    }
     if (command === "device-add") {
       const owner = client();
       const entry = {
         nodeId: randomUUID(),
-        token: secret(),
+        ...(options.deviceMtls || config.requireDeviceMtls
+          ? binding()
+          : { token: secret() }),
         ...(options.label ? { label: options.label } : {}),
       };
       config.nodes.push(entry);
       owner.nodeIds.push(entry.nodeId);
       identity = entry.nodeId;
-      credential = {
-        nodeId: entry.nodeId,
-        token: entry.token,
-        endpoint: pairingEndpoint(config, "device", options.endpoint),
-      };
+      if ("token" in entry)
+        credential = {
+          nodeId: entry.nodeId,
+          token: entry.token,
+          endpoint: pairingEndpoint(config, "device", options.endpoint),
+        };
     } else if (command === "client-add") {
+      if (config.requireApplicationMtls)
+        throw new Error("application_public_key_required");
       const entry = {
         clientId: randomUUID(),
         token: secret(),
@@ -146,8 +169,27 @@ export async function managePairing(
         token: entry.token,
         endpoint: pairingEndpoint(config, "client", options.endpoint),
       };
+    } else if (command === "device-bind" || command === "device-rebind") {
+      const entry = device();
+      if (Boolean(entry.bindingId) !== (command === "device-rebind"))
+        throw new Error(
+          entry.bindingId
+            ? "already_bound_use_device_rebind"
+            : "unbound_use_device_bind",
+        );
+      const { nodeId, label } = entry;
+      config.nodes[config.nodes.indexOf(entry)] = {
+        nodeId,
+        label,
+        ...binding(),
+      };
+      if (config.nodes.every((node) => node.bindingId))
+        config.requireDeviceMtls = true;
+      identity = entry.nodeId;
     } else if (command === "device-export" || command === "device-rotate") {
       const entry = device();
+      if (entry.bindingId)
+        throw new Error("bound_device_use_device_rebind_and_invite");
       if (command === "device-rotate") entry.token = secret();
       identity = entry.nodeId;
       credential = {
@@ -157,6 +199,7 @@ export async function managePairing(
       };
     } else if (command === "client-export" || command === "client-rotate") {
       const entry = client();
+      if (entry.bindingId) throw new Error("bound_application_has_no_token");
       if (command === "client-rotate") entry.token = secret();
       identity = entry.clientId;
       credential = {

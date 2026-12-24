@@ -16,8 +16,21 @@ export interface ServerConfig {
   clientPort: number;
   publicEndpoint?: string;
   tls?: { keyFile: string; certFile: string };
-  nodes: { nodeId: string; token: string; label?: string }[];
-  clients: { clientId: string; token: string; nodeIds: string[] }[];
+  proxyProof?: string;
+  requireDeviceMtls?: boolean;
+  nodes: Array<
+    { nodeId: string; label?: string } & (
+      | { bindingId: string; invitationKey: string; token?: never }
+      | { bindingId?: never; invitationKey?: never; token: string }
+    )
+  >;
+  requireApplicationMtls?: boolean;
+  clients: Array<
+    { clientId: string; nodeIds: string[] } & (
+      | { token: string; bindingId?: never; publicKey?: never }
+      | { bindingId: string; publicKey: string; token?: never }
+    )
+  >;
 }
 const text = (max = 4_096) =>
   z
@@ -48,33 +61,79 @@ const configSchema = z.strictObject(
     tls: z
       .strictObject({ keyFile: text(), certFile: text() }, objectError)
       .optional(),
+    proxyProof: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    requireDeviceMtls: z.boolean().optional(),
     nodes: z
       .array(
         z
           .strictObject(
-            { nodeId: id, token, label: text(256).optional() },
+            {
+              nodeId: id,
+              token: token.optional(),
+              invitationKey: token.optional(),
+              bindingId: id.optional(),
+              label: text(256).optional(),
+            },
             objectError,
           )
-          .transform((node) => ({
-            nodeId: node.nodeId,
-            token: node.token,
-            ...(node.label !== undefined ? { label: node.label } : {}),
-          })),
+          .transform((node, ctx): ServerConfig["nodes"][number] => {
+            const common = {
+              nodeId: node.nodeId,
+              ...(node.label !== undefined ? { label: node.label } : {}),
+            };
+            if (node.bindingId && node.invitationKey && !node.token)
+              return {
+                ...common,
+                bindingId: node.bindingId,
+                invitationKey: node.invitationKey,
+              };
+            if (!node.bindingId && node.token && !node.invitationKey)
+              return { ...common, token: node.token };
+            ctx.addIssue({
+              code: "custom",
+              message: "invalid_device_authentication",
+            });
+            return z.NEVER;
+          }),
         { error: "invalid_pairing_count" },
       )
       .max(SERVER_MAX_NODES, { error: "invalid_pairing_count" }),
+    requireApplicationMtls: z.boolean().optional(),
     clients: z
       .array(
-        z.strictObject(
-          {
-            clientId: id,
-            token,
-            nodeIds: z
-              .array(id, { error: "invalid_node_grants" })
-              .max(SERVER_MAX_NODES, { error: "invalid_node_grants" }),
-          },
-          objectError,
-        ),
+        z
+          .strictObject(
+            {
+              clientId: id,
+              token: token.optional(),
+              bindingId: id.optional(),
+              publicKey: z.base64url().length(87).optional(),
+              nodeIds: z
+                .array(id, { error: "invalid_node_grants" })
+                .max(SERVER_MAX_NODES, { error: "invalid_node_grants" }),
+            },
+            objectError,
+          )
+          .transform((client, ctx): ServerConfig["clients"][number] => {
+            const { clientId, nodeIds, token, bindingId, publicKey } = client;
+            if (token && !bindingId && !publicKey)
+              return { clientId, token, nodeIds };
+            if (
+              !token &&
+              bindingId &&
+              publicKey &&
+              Buffer.from(publicKey, "base64url")[0] === 4
+            )
+              return { clientId, bindingId, publicKey, nodeIds };
+            ctx.addIssue({
+              code: "custom",
+              message: "invalid_application_authentication",
+            });
+            return z.NEVER;
+          }),
         { error: "invalid_pairing_count" },
       )
       .max(SERVER_MAX_CLIENTS, { error: "invalid_pairing_count" }),
@@ -91,6 +150,27 @@ export function parseServerConfig(input: unknown): ServerConfig {
   const { host, devicePort, clientPort, publicEndpoint, tls, nodes, clients } =
     parsed.data;
   if (publicEndpoint) assertEndpoint(publicEndpoint);
+  const { proxyProof, requireDeviceMtls } = parsed.data;
+  if (requireDeviceMtls && nodes.some((n) => !n.bindingId))
+    throw new DockError("device_mtls_required");
+  const { requireApplicationMtls } = parsed.data;
+  if (
+    clients.some(
+      (c) => Boolean(c.bindingId) !== Boolean(requireApplicationMtls),
+    )
+  )
+    throw new DockError("application_authentication_mismatch");
+  if (requireApplicationMtls || nodes.some((n) => n.bindingId)) {
+    if (
+      !tls &&
+      (!proxyProof ||
+        host !== "127.0.0.1" ||
+        !publicEndpoint?.startsWith("wss://"))
+    )
+      throw new DockError("device_mtls_requires_tls_or_proxy");
+    if (publicEndpoint && !publicEndpoint.startsWith("wss://"))
+      throw new DockError("device_mtls_requires_tls");
+  }
   if (devicePort !== 0 && devicePort === clientPort)
     throw new DockError("duplicate_listen_port");
   if (!isLoopback(host) && !tls) throw new DockError("tls_required");
@@ -105,7 +185,7 @@ export function parseServerConfig(input: unknown): ServerConfig {
   for (const node of nodes) {
     if (nodeIds.has(node.nodeId)) throw new DockError("duplicate_node");
     nodeIds.add(node.nodeId);
-    claimToken(node.token);
+    claimToken(node.invitationKey ?? node.token);
   }
   for (const client of clients) {
     if (clientIds.has(client.clientId)) throw new DockError("duplicate_client");
@@ -115,7 +195,7 @@ export function parseServerConfig(input: unknown): ServerConfig {
       if (owners.has(nodeId)) throw new DockError("duplicate_node_owner");
       owners.add(nodeId);
     }
-    claimToken(client.token);
+    if (client.token) claimToken(client.token);
   }
   if (owners.size !== nodes.length) throw new DockError("unowned_node");
   return {
@@ -124,6 +204,9 @@ export function parseServerConfig(input: unknown): ServerConfig {
     clientPort,
     ...(publicEndpoint ? { publicEndpoint } : {}),
     tls,
+    ...(requireApplicationMtls ? { requireApplicationMtls: true } : {}),
+    ...(requireDeviceMtls ? { requireDeviceMtls: true } : {}),
+    ...(proxyProof ? { proxyProof } : {}),
     nodes,
     clients,
   };

@@ -89,6 +89,24 @@ server {
   ssl_certificate ${cert};
   ssl_certificate_key ${key};
   ssl_protocols TLSv1.2 TLSv1.3;
+${
+  config.proxyProof
+    ? `  # Dock pins the exact one-use leaf after nginx verifies TLS key possession.
+  ssl_verify_client optional_no_ca;
+  ${
+    config.requireApplicationMtls
+      ? `location = /applications/certificate {
+    client_max_body_size 2k;
+    proxy_pass http://127.0.0.1:${config.clientPort};
+  }`
+      : ""
+  }
+  location = /devices/certificate {
+    client_max_body_size 2k;
+    proxy_pass http://127.0.0.1:${config.clientPort};
+  }`
+    : ""
+}
   location = /healthz { proxy_pass http://127.0.0.1:${config.clientPort}; }
   location = /connect { proxy_pass http://127.0.0.1:${config.clientPort}; }
   location = /invitations/redeem {
@@ -99,6 +117,7 @@ server {
     proxy_pass http://$dock_upstream;
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
+${config.proxyProof ? `    proxy_set_header X-Dock-Mtls "${config.proxyProof}:$ssl_client_escaped_cert";` : ""}
     proxy_set_header Connection $dock_connection;
     proxy_set_header Host $host;
     proxy_read_timeout 75s;
@@ -114,7 +133,7 @@ server {
     "compose.yaml": compose,
     ".env": `DOCK_CONFIG_FILE=${envPath}\nDOCK_INVITATION_STATE=${statePath}\n`,
     "nginx.conf": nginx,
-    "README.txt": `Generated only; nothing was started or reloaded.\nRequires Linux, Docker Compose, existing DNS and valid TLS files.\nTransfer server.json privately to the deployment host and set DOCK_CONFIG_FILE in .env to its absolute path there.\nSet DOCK_INVITATION_STATE in .env to an absolute persistent directory on that host; generated paths refer to the build machine.\nFor a new deployment, create that directory with mode 0700 before starting Compose (bind mounts never create missing host paths).\nFor an existing deployment, preserve or privately transfer the entire invitation-state directory before switching paths; never clear consumed-invitation records during a restart or upgrade.\nThe generated UID/GID must match the non-root runtime owner on that host. Keep server.json at 0600 and the state directory at 0700, both owned by that UID; update Compose user if needed, never relax permissions.\nCheck: docker compose config --quiet\nReview nginx.conf against the existing host config and certificate paths before installation.\nStart only in your chosen maintenance window: docker compose up -d\nVerify https://${url.host}/healthz and server doctor; health alone does not prove device authentication or model execution.\nNo device or application credentials are embedded in these generated files.\n`,
+    "README.txt": `Generated only; nothing was started or reloaded.\nRequires Linux, Docker Compose, existing DNS and valid TLS files.\nTransfer server.json privately to the deployment host and set DOCK_CONFIG_FILE in .env to its absolute path there.\nSet DOCK_INVITATION_STATE in .env to an absolute persistent directory on that host; generated paths refer to the build machine.\nFor a new deployment, create that directory with mode 0700 before starting Compose (bind mounts never create missing host paths).\nFor an existing deployment, preserve or privately transfer the entire invitation-state directory before switching paths; never clear consumed-invitation records during a restart or upgrade.\nThe generated UID/GID must match the non-root runtime owner on that host. Keep server.json at 0600 and the state directory at 0700, both owned by that UID; update Compose user if needed, never relax permissions.\nCheck: docker compose config --quiet\nReview nginx.conf against the existing host config and certificate paths before installation.\nStart only in your chosen maintenance window: docker compose up -d\nVerify https://${url.host}/healthz and server doctor; health alone does not prove device authentication or model execution.\nNo device or application credentials are embedded in these generated files.${config.proxyProof ? "\nKeep nginx.conf private (0600). It contains the proxy authentication secret. Preserve existing allow/deny and ACME rules when merging." : ""}\n`,
   }))
     await writeFile(join(root, name), content, { mode: 0o600, flag: "wx" });
   return {

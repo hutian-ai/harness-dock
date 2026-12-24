@@ -18,7 +18,7 @@ import {
   runPanelOperation,
 } from "../apps/daemon/src/panel-management.ts";
 
-function config(): ServerConfig {
+function config() {
   const nodeId = randomUUID();
   return {
     host: "127.0.0.1",
@@ -34,7 +34,7 @@ function config(): ServerConfig {
         nodeIds: [nodeId],
       },
     ],
-  };
+  } satisfies ServerConfig;
 }
 async function directory() {
   await mkdir(".local", { recursive: true });

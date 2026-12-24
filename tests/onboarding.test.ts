@@ -97,6 +97,8 @@ test("proxy setup exports the public endpoint; deployment generation never overw
     await readFile(join(output, "nginx.conf"), "utf8"),
     /location = \/healthz/,
   );
+  assert.ok(config.nodes[0]!.token);
+  assert.ok(config.clients[0]!.token);
   for (const name of ["compose.yaml", ".env", "nginx.conf", "README.txt"]) {
     const content = await readFile(join(output, name), "utf8");
     assert.ok(!content.includes(config.nodes[0]!.token));
@@ -187,6 +189,8 @@ test("pairing transactions preserve existing exports, serialize changes and keep
     if (edit.status === "rejected")
       assert.match(String(edit.reason), /pairing_busy/);
   const list = await managePairing(files.serverPath, "list");
+  assert.ok(initial.nodes[0]!.token);
+  assert.ok(owner.token);
   for (const secret of [initial.nodes[0]!.token, owner.token])
     assert.ok(!JSON.stringify(list).includes(secret));
   await managePairing(files.serverPath, "device-remove", {

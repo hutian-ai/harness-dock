@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
-const usage = `harness-dock-server init <new-private-directory> [--public-endpoint wss://dock.example.com/] [--host 127.0.0.1] [--public-host server.example] [--device-port 48518] [--client-port 48519] [--tls-key <key.pem> --tls-cert <cert.pem>]
+const usage = `harness-dock-server init <new-private-directory> [--device-mtls] [--public-endpoint wss://dock.example.com/] [--host 127.0.0.1] [--public-host server.example] [--device-port 48518] [--client-port 48519] [--tls-key <key.pem> --tls-cert <cert.pem>]
 harness-dock-server run <server.json>
-harness-dock-server invite <server.json> [--node-id <UUID>] [--endpoint <recipient-WSS>] [--expires-in 900]
+harness-dock-server invite <server.json> [--node-id <UUID>] [--endpoint <recipient-WSS>] [--expires-in 900] [--output <private-link-file>]
 harness-dock-server deploy <server.json> --output <new-directory> --image <fixed-image-tag-or-digest> [--tls-cert <fullchain.pem> --tls-key <privkey.pem>]
-harness-dock-server pair <server.json> <list|device-add|device-export|device-rotate|device-remove|client-add|client-export|client-rotate|client-remove|grant>
-  [--node-id <UUID>] [--client <UUID>] [--from <previous-client-UUID>] [--label <name>] [--output <new-private-file>] [--endpoint <recipient-WSS>]
+harness-dock-server pair <server.json> <list|device-bind|device-rebind|device-add|device-export|device-rotate|device-remove|client-add|client-export|client-rotate|client-remove|grant>
+  [--node-id <UUID>] [--client <UUID>] [--from <previous-client-UUID>] [--label <name>] [--device-mtls] [--output <new-private-file>] [--endpoint <recipient-WSS>]
 harness-dock-server doctor <server.json> [--endpoint <public-WSS>] [--ca-file <CA.pem>] [--json]
 harness-dock-server --version
 Pairing edits only save configuration. They NEVER restart or reload a running service; doctor confirms the loaded revision.`;
@@ -22,6 +22,7 @@ async function main(): Promise<void> {
     allowPositionals: true,
     options: {
       host: { type: "string" },
+      "device-mtls": { type: "boolean" },
       "public-host": { type: "string" },
       "device-port": { type: "string" },
       "client-port": { type: "string" },
@@ -61,6 +62,12 @@ async function main(): Promise<void> {
     !["init", "run", "invite", "pair", "deploy", "doctor"].includes(command)
   )
     throw new Error(usage);
+  if (
+    values["device-mtls"] &&
+    command !== "init" &&
+    !(command === "pair" && action === "device-add")
+  )
+    throw new Error(usage);
   if (command === "invite") {
     const { readServerConfig } = await import("./config.ts");
     const { createDeviceInvitation } = await import("./invitations.ts");
@@ -73,6 +80,14 @@ async function main(): Promise<void> {
           ? undefined
           : Number(values["expires-in"]),
     });
+    if (values.output) {
+      await writeFile(values.output, invitation.url + "\n", {
+        mode: 0o600,
+        flag: "wx",
+      });
+      console.log(JSON.stringify({ expiresAt: invitation.expiresAt }));
+      return;
+    }
     // Deliberate owner-side issuance. Normal server logs and pairing listings never contain claims.
     console.log(
       `连接邀请（有效至 ${invitation.expiresAt}，仅可领取一次）：\n${invitation.url}`,
@@ -84,6 +99,8 @@ async function main(): Promise<void> {
     const commands = [
       "list",
       "device-add",
+      "device-bind",
+      "device-rebind",
       "device-export",
       "device-rotate",
       "device-remove",
@@ -99,6 +116,7 @@ async function main(): Promise<void> {
       JSON.stringify(
         await managePairing(file, action as (typeof commands)[number], {
           nodeId: values["node-id"],
+          deviceMtls: values["device-mtls"],
           clientId: values.client,
           fromClientId: values.from,
           label: values.label,
@@ -146,6 +164,7 @@ async function main(): Promise<void> {
       throw new Error("TLS requires both --tls-key and --tls-cert");
     const files = await initializeServer({
       home: file,
+      deviceMtls: values["device-mtls"],
       host: values.host,
       publicHost: values["public-host"],
       publicEndpoint: values["public-endpoint"],
@@ -167,6 +186,17 @@ async function main(): Promise<void> {
   if (Object.keys(values).length)
     throw new Error("run reads configuration only from server.json");
   const { config, tls } = await readServerConfig(file);
+  // The deployment may pin mTLS even if an administrator restores an older file.
+  if (
+    process.env.HARNESS_DOCK_REQUIRE_DEVICE_MTLS === "1" &&
+    !config.requireDeviceMtls
+  )
+    throw new Error("device_mtls_required");
+  if (
+    process.env.HARNESS_DOCK_REQUIRE_APPLICATION_MTLS === "1" &&
+    !config.requireApplicationMtls
+  )
+    throw new Error("application_mtls_required");
   const server = new DockServer({
     ...config,
     tls,

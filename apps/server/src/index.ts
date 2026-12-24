@@ -39,6 +39,7 @@ import {
   serverConfigRevision,
   type ServerConfig,
 } from "./config.ts";
+import { SessionCertificates } from "./device-certificates.ts";
 import { serveInvitation } from "./invitation-http.ts";
 export {
   parseServerConfig,
@@ -59,7 +60,7 @@ export type DockServerOptions = Omit<
 };
 interface ClientSlot {
   nodeIds: Set<string>;
-  token: Buffer;
+  token?: Buffer;
   inbound: DeviceInboundBudget;
   connection?: ClientConnection;
 }
@@ -92,14 +93,27 @@ export class DockServer {
     for (const client of config.clients) {
       const slot: ClientSlot = {
         nodeIds: new Set(client.nodeIds),
-        token: Buffer.from(`Bearer ${client.token}`),
+        token: client.token ? Buffer.from(`Bearer ${client.token}`) : undefined,
         inbound: new DeviceInboundBudget(),
       };
       this.slots.set(client.clientId, slot);
       for (const nodeId of client.nodeIds) this.owners.set(nodeId, slot);
     }
+    const applications = config.requireApplicationMtls
+      ? new SessionCertificates(config, "", "application")
+      : undefined;
+    const bound = config.nodes.some((n) => n.bindingId);
+    if (bound && !invitationStateDir)
+      throw new DockError("device_binding_state_required");
+    const certificates = bound
+      ? new SessionCertificates(config, invitationStateDir!)
+      : undefined;
     this.controller = new DeviceController({
-      nodes: config.nodes,
+      verifyDeviceCertificate: certificates?.accept.bind(certificates),
+      // Invitation signing keys never belong to the connection authenticator.
+      nodes: config.nodes.map(({ nodeId, label, bindingId, token }) =>
+        bindingId ? { nodeId, label, bindingId } : { nodeId, label, token },
+      ),
       host: config.host,
       port: config.devicePort,
       tls: options.tls,
@@ -132,6 +146,22 @@ export class DockServer {
       configRevision: serverConfigRevision(config),
     };
     const handle = (request: IncomingMessage, response: ServerResponse) => {
+      if (
+        !this.closing &&
+        applications &&
+        request.url === "/applications/certificate"
+      ) {
+        void applications.serve(request, response);
+        return;
+      }
+      if (
+        !this.closing &&
+        certificates &&
+        request.url === "/devices/certificate"
+      ) {
+        void certificates.serve(request, response);
+        return;
+      }
       if (request.method === "GET" && request.url === "/healthz") {
         response.writeHead(this.closing ? 503 : 200, {
           "content-type": "application/json",
@@ -151,7 +181,16 @@ export class DockServer {
       else response.writeHead(404).end();
     };
     this.listener = options.tls
-      ? createHttpsServer({ ...options.tls, minVersion: "TLSv1.2" }, handle)
+      ? createHttpsServer(
+          {
+            ...options.tls,
+            minVersion: "TLSv1.2",
+            ...(applications
+              ? { requestCert: true, rejectUnauthorized: false }
+              : {}),
+          },
+          handle,
+        )
       : createHttpServer(handle);
     this.sockets = new WebSocketServer({
       server: this.listener,
@@ -171,8 +210,13 @@ export class DockServer {
             String(SERVER_PROTOCOL_VERSION) &&
           Boolean(
             slot &&
-            actual.length === slot.token.length &&
-            timingSafeEqual(actual, slot.token),
+            typeof clientId === "string" &&
+            (applications
+              ? req.headers.authorization === undefined &&
+                applications.accept(clientId, req)
+              : slot.token &&
+                actual.length === slot.token.length &&
+                timingSafeEqual(actual, slot.token)),
           )
         );
       },

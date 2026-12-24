@@ -6,6 +6,7 @@ import { parseServerConfig } from "./config.ts";
 
 export interface ServerSetupOptions {
   home: string;
+  deviceMtls?: boolean;
   host?: string;
   publicHost?: string;
   publicEndpoint?: string;
@@ -14,6 +15,13 @@ export interface ServerSetupOptions {
   tls?: { keyFile: string; certFile: string };
 }
 /** Generate one device + one application grant. Transfer only the recipient's file. */
+type SetupFiles = { serverPath: string; clientPath: string };
+export function initializeServer(
+  options: ServerSetupOptions & { deviceMtls?: false },
+): Promise<SetupFiles & { devicePairingPath: string }>;
+export function initializeServer(
+  options: ServerSetupOptions,
+): Promise<SetupFiles & { devicePairingPath?: string }>;
 export async function initializeServer(options: ServerSetupOptions) {
   const home = resolve(options.home);
   const host = options.host ?? "127.0.0.1";
@@ -36,7 +44,18 @@ export async function initializeServer(options: ServerSetupOptions) {
     clientPort: options.clientPort,
     tls,
     publicEndpoint: options.publicEndpoint,
-    nodes: [{ nodeId, token: nodeToken }],
+    ...(options.deviceMtls ? { requireDeviceMtls: true } : {}),
+    ...(options.deviceMtls && !tls
+      ? { proxyProof: randomBytes(32).toString("hex") }
+      : {}),
+    nodes: [
+      {
+        nodeId,
+        ...(options.deviceMtls
+          ? { bindingId: randomUUID(), invitationKey: nodeToken }
+          : { token: nodeToken }),
+      },
+    ],
     clients: [{ clientId, token: clientToken, nodeIds: [nodeId] }],
   });
   if (!config.devicePort || !config.clientPort)
@@ -71,6 +90,7 @@ export async function initializeServer(options: ServerSetupOptions) {
     ),
     { mode: 0o600, flag: "wx" },
   );
+  if (options.deviceMtls) return { serverPath, clientPath };
   await writeFile(
     devicePairingPath,
     JSON.stringify(
