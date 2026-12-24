@@ -1,1 +1,6 @@
-export default { "*": "prettier --write --ignore-unknown" };
+export default {
+  "*": [
+    "oxlint --fix --no-error-on-unmatched-pattern",
+    "prettier --write --ignore-unknown",
+  ],
+};
