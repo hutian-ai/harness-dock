@@ -7,9 +7,11 @@ import {
   cp,
   lstat,
   mkdir,
+  mkdtemp,
   readFile,
   readdir,
   realpath,
+  rename,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -39,54 +41,9 @@ if (!["swift", "gpui"].includes(values.frontend!))
 if (process.platform !== "darwin" || process.arch !== "arm64")
   throw new Error("panel_build_requires_macos_arm64");
 const output = resolve(values.output ?? `.local/device-panel-${Date.now()}`);
-const bundles = resolve(values.bundles ?? join(output, "build-bundles"));
 // Reject an existing destination instead of replacing user files.
 await mkdir(dirname(output), { recursive: true, mode: 0o700 });
 await mkdir(output, { mode: 0o700 });
-if (!values.bundles)
-  execFileSync("pnpm", ["bundle", bundles], { stdio: "inherit" });
-const verified = await verifyRelease(join(bundles, "daemon"));
-// The desktop frontend and independently installed daemon have separate versions.
-let appVersion = verified.manifest.version;
-if (values.frontend === "gpui") {
-  const localCargo = join(homedir(), ".cargo/bin/cargo");
-  const cargo =
-    process.env.CARGO ??
-    (await access(localCargo).then(
-      () => localCargo,
-      () => "cargo",
-    ));
-  const manifest = resolve("apps/gpui-panel/Cargo.toml");
-  const metadata = JSON.parse(
-    execFileSync(
-      cargo,
-      [
-        "metadata",
-        "--locked",
-        "--no-deps",
-        "--format-version",
-        "1",
-        "--manifest-path",
-        manifest,
-      ],
-      {
-        encoding: "utf8",
-        maxBuffer: 1024 * 1024,
-      },
-    ),
-  ) as { packages: { name: string; version: string; manifest_path: string }[] };
-  const frontend = metadata.packages.find(
-    (pkg) =>
-      pkg.name === "harness-dock-panel" && pkg.manifest_path === manifest,
-  );
-  if (!frontend) throw new Error("panel_frontend_version_missing");
-  appVersion = frontend.version;
-}
-const bundleVersion =
-  /^(\d+\.\d+\.\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u.exec(
-    appVersion,
-  )?.[1];
-if (!bundleVersion) throw new Error("invalid_panel_frontend_version");
 const runtime = await realpath(values.node ?? process.execPath);
 const nodeInfo = JSON.parse(
   execFileSync(
@@ -130,6 +87,71 @@ const app = join(output, "Harness Dock.app"),
   resources = join(app, "Contents/Resources");
 await mkdir(join(app, "Contents/MacOS"), { recursive: true });
 await mkdir(resources);
+// Only temporary, self-built bundles belong to this invocation. A supplied
+// bundle is a reusable input and must never be moved or cleaned up.
+async function stageDaemon(destination: string) {
+  const scratch =
+    values.bundles === undefined
+      ? await mkdtemp(join(output, ".build-"))
+      : undefined;
+  try {
+    if (scratch)
+      execFileSync("pnpm", ["bundle", scratch], { stdio: "inherit" });
+    const source = resolve(scratch ?? values.bundles!, "daemon");
+    const verified = await verifyRelease(source);
+    if (scratch) await rename(source, destination);
+    else
+      await cp(source, destination, {
+        recursive: true,
+        verbatimSymlinks: true,
+      });
+    return verified;
+  } finally {
+    if (scratch) await rm(scratch, { recursive: true, force: true });
+  }
+}
+const verified = await stageDaemon(join(resources, "daemon"));
+// The desktop frontend and independently installed daemon have separate versions.
+let appVersion = verified.manifest.version;
+if (values.frontend === "gpui") {
+  const localCargo = join(homedir(), ".cargo/bin/cargo");
+  const cargo =
+    process.env.CARGO ??
+    (await access(localCargo).then(
+      () => localCargo,
+      () => "cargo",
+    ));
+  const manifest = resolve("apps/gpui-panel/Cargo.toml");
+  const metadata = JSON.parse(
+    execFileSync(
+      cargo,
+      [
+        "metadata",
+        "--locked",
+        "--no-deps",
+        "--format-version",
+        "1",
+        "--manifest-path",
+        manifest,
+      ],
+      {
+        encoding: "utf8",
+        maxBuffer: 1024 * 1024,
+      },
+    ),
+  ) as { packages: { name: string; version: string; manifest_path: string }[] };
+  const frontend = metadata.packages.find(
+    (pkg) =>
+      pkg.name === "harness-dock-panel" && pkg.manifest_path === manifest,
+  );
+  if (!frontend) throw new Error("panel_frontend_version_missing");
+  appVersion = frontend.version;
+}
+const bundleVersion =
+  /^(\d+\.\d+\.\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u.exec(
+    appVersion,
+  )?.[1];
+if (!bundleVersion) throw new Error("invalid_panel_frontend_version");
 await buildPanelIcon(join(resources, "AppIcon.icns"));
 for (const name of ["JiezhouMark.png", "TrayTemplate.png"]) {
   await copyFile(
@@ -137,10 +159,6 @@ for (const name of ["JiezhouMark.png", "TrayTemplate.png"]) {
     join(resources, name),
   );
 }
-await cp(join(bundles, "daemon"), join(resources, "daemon"), {
-  recursive: true,
-  verbatimSymlinks: true,
-});
 await mkdir(join(resources, "daemon/runtime"));
 await copyFile(runtime, join(resources, "daemon/runtime/node"));
 await chmod(join(resources, "daemon/runtime/node"), 0o755);
